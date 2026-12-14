@@ -1,7 +1,11 @@
 """The voice server (assistente-voz): WebRTC from the screen, Whisper, the brain and Piper.
 
 Per connection of the screen:
-  transport.input() -> PushToTalkGate -> WhisperServerSTT -> AssistantBridge -> Piper -> transport.output()
+  transport.input() -> PushToTalkGate -> WakeListener -> WhisperServerSTT -> AssistantBridge -> Piper
+  -> transport.output()
+The WakeListener (voice/wake_listener.py) hands a question that starts with the name to the bridge
+as a TranscriptionFrame; WhisperServerSTT lets it through untouched (it only transcribes the
+segments the push-to-talk gate opens).
 Routes (127.0.0.1 only): GET /health, POST /api/offer, POST /api/photo. Everything except /health
 needs the brain's token.
 """
@@ -15,6 +19,7 @@ import secrets
 import sys
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
@@ -31,6 +36,8 @@ from pipecat.workers.runner import WorkerRunner
 from voice.bridge import AssistantBridge
 from voice.ptt import PushToTalkGate, Session
 from voice.settings import INSTALL_VOICE_HINT, VoiceSettings, load_voice_settings
+from voice.wake_config import WakeSettings, load_wake_settings
+from voice.wake_listener import Transcribe, WakeListener
 
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
 JPEG_MAGIC = b"\xff\xd8\xff"
@@ -45,6 +52,68 @@ async def whisper_health(url: str) -> bool:
             return (await client.get(url + "/health")).status_code == 200
     except httpx.HTTPError:
         return False
+
+
+@dataclass
+class SessionParts:
+    """The processors of one connection of the screen, between transport.input() and output()."""
+
+    session: Session
+    gate: PushToTalkGate
+    listener: WakeListener | None
+    stt: object
+    bridge: AssistantBridge
+    tts: object
+
+    def processors(self) -> list:
+        middle = [self.gate] + ([self.listener] if self.listener is not None else [])
+        return [*middle, self.stt, self.bridge, self.tts]
+
+
+def build_session(
+    settings: VoiceSettings,
+    *,
+    stt,
+    tts,
+    brain,
+    vad=None,
+    transcribe: Transcribe | None = None,
+    wake_settings: WakeSettings | None = None,
+) -> SessionParts:
+    """One connection's processors. Without a voice detector and a transcribe, only the key works."""
+    session = Session()
+    listener = None
+    if vad is not None and transcribe is not None:
+        listener = WakeListener(
+            session,
+            settings=wake_settings or load_wake_settings(settings.data_dir, settings.assistant_name),
+            transcribe=transcribe,
+            vad=vad,
+            data_dir=settings.data_dir,
+        )
+    return SessionParts(
+        session=session,
+        gate=PushToTalkGate(session),
+        listener=listener,
+        stt=stt,
+        bridge=AssistantBridge(session, brain, assistant_name=settings.assistant_name),
+        tts=tts,
+    )
+
+
+def ptt_stt(settings: VoiceSettings):
+    """The push-to-talk speech-to-text, with the name as a hint so Whisper writes it right."""
+    from voice.stt import WhisperServerSTT
+    from voice.wake import whisper_prompt
+
+    return WhisperServerSTT(base_url=settings.whisper_url, prompt=whisper_prompt(settings.assistant_name))
+
+
+async def greet(parts: SessionParts) -> None:
+    """The screen connected: hello (protocol version 2), idle, then the wake state."""
+    await parts.bridge.start_session()
+    if parts.listener is not None:
+        await parts.listener.announce()
 
 
 class ActiveSession:
@@ -74,8 +143,13 @@ def create_voice_app(
     brain,
     stt_check: Callable[[], Awaitable[bool]] | None = None,
     tts_check: Callable[[], Awaitable[bool]] | None = None,
+    vad_factory: Callable[[], object] | None = None,
+    transcribe: Transcribe | None = None,
 ) -> FastAPI:
+    """vad_factory gives each session its own voice detector (one cannot be reused after its
+    pipeline ends); with it and transcribe, the session listens for the name."""
     handler = SmallWebRTCRequestHandler()
+    wake_available = vad_factory is not None and transcribe is not None
     sessions = VoiceSessions()
 
     async def default_stt_check() -> bool:
@@ -110,20 +184,20 @@ def create_voice_app(
             logger.info("Sessão de voz encerrada")
 
     async def on_connection(connection) -> None:
-        session = Session()
         transport = SmallWebRTCTransport(
             webrtc_connection=connection,
             params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
         )
-        bridge = AssistantBridge(session, brain, assistant_name=settings.assistant_name)
-        pipeline = Pipeline([
-            transport.input(),
-            PushToTalkGate(session),
-            stt_factory(),
-            bridge,
-            tts_factory(),
-            transport.output(),
-        ])
+        parts = build_session(
+            settings,
+            stt=stt_factory(),
+            tts=tts_factory(),
+            brain=brain,
+            vad=vad_factory() if wake_available else None,
+            transcribe=transcribe if wake_available else None,
+        )
+        bridge = parts.bridge
+        pipeline = Pipeline([transport.input(), *parts.processors(), transport.output()])
         worker = PipelineWorker(
             pipeline,
             params=PipelineParams(audio_in_sample_rate=AUDIO_IN_RATE, audio_out_sample_rate=AUDIO_OUT_RATE),
@@ -143,7 +217,7 @@ def create_voice_app(
                 await asyncio.wait_for(started.wait(), 10)
             except asyncio.TimeoutError:
                 logger.warning("Pipeline did not start in time")
-            await bridge.start_session()
+            await greet(parts)
 
         @transport.event_handler("on_client_disconnected")
         async def on_disconnected(_transport, _client):
@@ -160,6 +234,10 @@ def create_voice_app(
         await stop_active()
         with contextlib.suppress(Exception):
             await brain.close()
+        close = getattr(transcribe, "close", None)
+        if close is not None:
+            with contextlib.suppress(Exception):
+                await close()
 
     app = FastAPI(title="Servidor de voz do assistente", lifespan=lifespan)
     app.state.voice = sessions
@@ -176,7 +254,8 @@ def create_voice_app(
     @app.get("/health")
     async def health():
         brain_ok, stt_ok, tts_ok = await asyncio.gather(brain.health(), stt_check(), tts_check())
-        return {"ok": True, "brain": bool(brain_ok), "stt": bool(stt_ok), "tts": bool(tts_ok)}
+        wake = wake_available and load_wake_settings(settings.data_dir, settings.assistant_name).enabled
+        return {"ok": True, "brain": bool(brain_ok), "stt": bool(stt_ok), "tts": bool(tts_ok), "wake": bool(wake)}
 
     @app.post("/api/offer", dependencies=auth)
     async def offer(request: Request):
@@ -248,6 +327,20 @@ def shared_tts_factory(data_dir: Path, voice: str) -> Callable[[], object]:
     return factory
 
 
+def silero_factory(wake: WakeSettings) -> Callable[[], object]:
+    """A new Silero voice detector per session (one cannot be reused after its pipeline ends)."""
+    from pipecat.audio.vad.silero import SileroVADAnalyzer
+    from pipecat.audio.vad.vad_analyzer import VADParams
+
+    params = VADParams(
+        confidence=wake.vad_confidence,
+        start_secs=wake.vad_start_secs,
+        stop_secs=wake.vad_stop_secs,
+        min_volume=wake.vad_min_volume,
+    )
+    return lambda: SileroVADAnalyzer(sample_rate=AUDIO_IN_RATE, params=params)
+
+
 def _setup_logging(settings: VoiceSettings) -> None:
     logger.remove()
     logger.add(sys.stderr, level="INFO")
@@ -259,7 +352,7 @@ def main() -> None:
     import uvicorn
 
     from voice.brain_client import BrainClient
-    from voice.stt import WhisperServerSTT
+    from voice.stt import WhisperTranscriber
     from voice.tts import voice_ready
     from voice.whisper_server import WhisperServer, WhisperServerError
 
@@ -290,11 +383,15 @@ def main() -> None:
         print("Carregando a voz...", flush=True)
         tts_factory = shared_tts_factory(settings.data_dir, settings.piper_voice)
         brain = BrainClient(settings.brain_url, settings.token)
+        wake = load_wake_settings(settings.data_dir, settings.assistant_name)
+        transcribe = WhisperTranscriber(settings.whisper_url)
         app = create_voice_app(
             settings,
-            stt_factory=lambda: WhisperServerSTT(base_url=settings.whisper_url),
+            stt_factory=lambda: ptt_stt(settings),
             tts_factory=tts_factory,
             brain=brain,
+            vad_factory=silero_factory(wake),
+            transcribe=transcribe,
         )
         print(f"Servidor de voz em {settings.voice_url}. Para parar, aperte Ctrl+C.", flush=True)
         uvicorn.run(app, host="127.0.0.1", port=settings.voice_port, log_level="warning")

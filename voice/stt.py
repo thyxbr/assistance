@@ -29,6 +29,7 @@ from pipecat.utils.time import time_now_iso8601
 WHISPER_RATE = 16000
 MODEL_NAME = "ggml-large-v3-turbo"
 SILENCE_THRESHOLD = 200.0  # RMS of the loudest 30 ms window, in 16-bit sample units
+CONNECTION_RETRIES = 1  # whisper-server drops idle keep-alive connections
 
 _TAGS = re.compile(r"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|[♪♫]+")
 _SENTENCE_END = re.compile(r"(?<=[.!?…])\s+")
@@ -95,28 +96,42 @@ async def transcribe_wav(
     timeout: float = 30.0,
     session: aiohttp.ClientSession | None = None,
 ) -> str:
-    """Send a WAV file to whisper-server's /inference and return the text (stripped, not cleaned)."""
-    form = aiohttp.FormData()
-    form.add_field("file", wav, filename="audio.wav", content_type="audio/wav")
-    form.add_field("language", language)
-    form.add_field("temperature", "0.0")
-    form.add_field("response_format", "json")
-    if prompt:
-        form.add_field("prompt", prompt)
+    """Send a WAV file to whisper-server's /inference and return the text (stripped, not cleaned).
+
+    whisper-server closes idle keep-alive connections after a few seconds, so the next call on a
+    reused connection can fail (seen as WinError 10053). A dropped connection is tried once more.
+    """
+
+    def make_form() -> aiohttp.FormData:  # a FormData can be sent only once
+        form = aiohttp.FormData()
+        form.add_field("file", wav, filename="audio.wav", content_type="audio/wav")
+        form.add_field("language", language)
+        form.add_field("temperature", "0.0")
+        form.add_field("response_format", "json")
+        if prompt:
+            form.add_field("prompt", prompt)
+        return form
 
     own_session = session is None
     if own_session:
         session = aiohttp.ClientSession(trust_env=False)
     try:
-        async with session.post(
-            base_url.rstrip("/") + "/inference",
-            data=form,
-            timeout=aiohttp.ClientTimeout(total=timeout),
-        ) as response:
-            if response.status != 200:
-                body = (await response.text())[:200]
-                raise RuntimeError(f"o whisper-server respondeu {response.status}: {body}")
-            payload = await response.json(content_type=None)
+        for attempt in range(1 + CONNECTION_RETRIES):
+            try:
+                async with session.post(
+                    base_url.rstrip("/") + "/inference",
+                    data=make_form(),
+                    timeout=aiohttp.ClientTimeout(total=timeout),
+                ) as response:
+                    if response.status != 200:
+                        body = (await response.text())[:200]
+                        raise RuntimeError(f"o whisper-server respondeu {response.status}: {body}")
+                    payload = await response.json(content_type=None)
+                break
+            except (aiohttp.ClientOSError, aiohttp.ServerDisconnectedError):
+                if attempt >= CONNECTION_RETRIES:
+                    raise
+                logger.debug("whisper-server dropped the connection; trying again")
     finally:
         if own_session:
             await session.close()
@@ -210,3 +225,29 @@ class WhisperServerSTT(SegmentedSTTService):
     async def cleanup(self):
         await super().cleanup()
         await self._close_session()
+
+
+class WhisperTranscriber:
+    """The wake listener's transcribe: (WAV, prompt) -> raw text, on its own HTTP session.
+
+    Raises when whisper-server fails (the listener counts failures). The session is created
+    on first use, inside the running event loop.
+    """
+
+    def __init__(self, base_url: str, *, language: str = "pt", timeout: float = 15.0):
+        self._base_url = base_url
+        self._language = language
+        self._timeout = timeout
+        self._session: aiohttp.ClientSession | None = None
+
+    async def __call__(self, wav: bytes, prompt: str | None) -> str:
+        if self._session is None or self._session.closed:
+            self._session = aiohttp.ClientSession(trust_env=False)
+        return await transcribe_wav(
+            self._base_url, wav, language=self._language, prompt=prompt, timeout=self._timeout, session=self._session
+        )
+
+    async def close(self) -> None:
+        if self._session is not None:
+            await self._session.close()
+            self._session = None

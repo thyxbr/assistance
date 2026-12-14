@@ -195,7 +195,7 @@ def test_session_start_says_hello_then_idle(brain):
 
     down, session = asyncio.run(scenario())
     assert [m["type"] for m in msgs(down)] == ["hello", "state"]
-    assert msgs(down)[0] == {"type": "hello", "version": 1, "assistant": "Assistente", "project": None}
+    assert msgs(down)[0] == {"type": "hello", "version": 2, "assistant": "Assistente", "project": None}
     assert states(down) == ["idle"] and session.conversation_id == 1
 
 

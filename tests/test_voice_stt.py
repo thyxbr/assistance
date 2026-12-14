@@ -31,6 +31,7 @@ class FakeServer:
         self.reply = " Teste.\n"
         self.status = 200
         self.calls = 0
+        self.drop = 0  # close this many connections without an answer (whisper-server drops idle ones)
         self.last: dict = {}
         outer = self
 
@@ -52,6 +53,10 @@ class FakeServer:
                         fields[name] = payload.decode()
                 outer.calls += 1
                 outer.last = fields
+                if outer.drop:
+                    outer.drop -= 1
+                    self.close_connection = True
+                    return
                 data = json.dumps({"text": outer.reply}).encode()
                 self.send_response(outer.status)
                 self.send_header("Content-Type", "application/json")
@@ -240,3 +245,41 @@ def test_settings_are_complete():
 
     settings = WhisperServerSTT()._settings
     assert settings.model is not NOT_GIVEN and settings.language is not NOT_GIVEN
+
+
+def test_transcribe_wav_tries_again_once_when_the_connection_drops(fake_server):
+    fake_server.reply = "Oi."
+    fake_server.drop = 1
+    assert asyncio.run(transcribe_wav(fake_server.url, wav_bytes(speech_pcm(0.5)))) == "Oi."
+    assert fake_server.calls == 2
+
+
+def test_transcribe_wav_gives_up_after_the_second_drop(fake_server):
+    fake_server.drop = 2
+    with pytest.raises(Exception):
+        asyncio.run(transcribe_wav(fake_server.url, wav_bytes(speech_pcm(0.5))))
+    assert fake_server.calls == 2
+
+
+def test_push_to_talk_also_survives_a_dropped_connection(fake_server):
+    fake_server.reply = "Que horas são?"
+    fake_server.drop = 1
+    frames = run_segment(WhisperServerSTT(base_url=fake_server.url), speech_pcm(seconds=0.5))
+    assert texts(frames) == ["Que horas são?"]
+
+
+def test_whisper_transcriber_keeps_one_session_and_survives_a_drop(fake_server):
+    from voice.stt import WhisperTranscriber
+
+    async def scenario():
+        transcribe = WhisperTranscriber(fake_server.url)
+        fake_server.reply = "Thyx."
+        first = await transcribe(wav_bytes(speech_pcm(0.3)), "dica")
+        prompt = fake_server.last.get("prompt")
+        fake_server.drop = 1
+        second = await transcribe(wav_bytes(speech_pcm(0.3)), None)
+        no_prompt = "prompt" not in fake_server.last
+        await transcribe.close()
+        return first, prompt, second, no_prompt
+
+    assert asyncio.run(scenario()) == ("Thyx.", "dica", "Thyx.", True)

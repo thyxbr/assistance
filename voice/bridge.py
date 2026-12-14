@@ -31,7 +31,7 @@ from pipecat.processors.frame_processor import FrameDirection
 from voice.brain_client import DOWN_TEXT, BrainError
 from voice.ptt import THINKING_NOTICE, Session, SessionProcessor
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2  # 2: wake name, mute, calibration, announcements, waiting (v1 messages unchanged)
 MAX_PANEL_CHARS = 20000
 MAX_SOURCES = 10
 

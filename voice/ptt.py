@@ -1,6 +1,7 @@
 """Push-to-talk: turns the screen's key messages into the start and end of a speech segment.
 
-The screen sends {"type": "ptt", "state": "down" | "up"} on the data channel. A key held for
+The screen sends {"type": "ptt", "state": "down" | "up"} on the data channel. While the
+screen is muted ({"type": "mute", "muted": true}) the key does nothing. A key held for
 at least min_hold_secs opens a segment (VADUserStartedSpeakingFrame); releasing it closes the
 segment release_tail_secs later (VADUserStoppedSpeakingFrame), so the end of the sentence is
 not cut. The speech-to-text service keeps 1 s of audio from before the segment opened, so the
@@ -34,6 +35,7 @@ class Session:
     phase: str = "idle"
     conversation_id: int | None = None
     project: str | None = None
+    muted: bool = False  # the screen's Mudo: no key, no wake name, no spoken notices
 
 
 class SessionProcessor(FrameProcessor):
@@ -93,10 +95,16 @@ class PushToTalkGate(SessionProcessor):
             await self._key_up()
         elif kind == "stop":
             await self._stop()
+        elif kind == "mute" and isinstance(message.get("muted"), bool):
+            self.session.muted = message["muted"]
+            if self.session.muted and self._held:
+                await self._key_up()  # what was said before the mute still counts
 
     async def _key_down(self) -> None:
         if self._held:
             return  # key repeat
+        if self.session.muted:
+            return
         self._held = True
         if self._open:  # pressed again before the tail ended: same segment
             await self._cancel(self._tail_task)

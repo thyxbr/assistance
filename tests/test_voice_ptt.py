@@ -116,3 +116,33 @@ def test_stopped_frame_is_sent_after_the_tail():
     down = run_gate([ptt("down"), wait(0.2), ptt("up"), wait(0.4)], min_hold_secs=0.05, release_tail_secs=0.1)
     stops = [f for f in down if isinstance(f, VADUserStoppedSpeakingFrame)]
     assert len(stops) == 1
+
+
+def mute(muted):
+    return InputTransportMessageFrame(message={"type": "mute", "muted": muted})
+
+
+def test_mute_blocks_the_key():
+    session = Session()
+    down, _ = asyncio.run(run_test(
+        PushToTalkGate(session, min_hold_secs=0.05, release_tail_secs=0.05),
+        frames_to_send=[mute(True), ptt("down"), wait(0.2), ptt("up"), wait(0.2)],
+    ))
+    assert vad(down) == [] and states(down) == [] and session.muted
+
+
+def test_unmute_lets_the_key_work_again():
+    down = run_gate([mute(True), mute(False), ptt("down"), wait(0.2), ptt("up"), wait(0.2)],
+                    min_hold_secs=0.05, release_tail_secs=0.05)
+    assert vad(down) == ["VADUserStartedSpeakingFrame", "VADUserStoppedSpeakingFrame"]
+
+
+def test_mute_while_holding_closes_the_segment():
+    down = run_gate([ptt("down"), wait(0.2), mute(True), wait(0.2), ptt("up"), wait(0.2)],
+                    min_hold_secs=0.05, release_tail_secs=0.05)
+    assert vad(down) == ["VADUserStartedSpeakingFrame", "VADUserStoppedSpeakingFrame"]
+
+
+def test_mute_message_still_reaches_the_listener():
+    down = run_gate([mute(True), wait(0.05)])
+    assert any(isinstance(f, InputTransportMessageFrame) and f.message.get("type") == "mute" for f in down)
