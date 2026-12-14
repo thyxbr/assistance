@@ -1,5 +1,5 @@
 // Tela do assistente: junta a esfera, o áudio, o transporte, a tecla de falar e a legenda.
-import { createOrb, PHASE_COLORS } from './orb.mjs';
+import { createOrb, PHASE_COLORS, STATE_WORDS } from './orb.mjs';
 import { createAudioMeter } from './audio.mjs';
 import { createMockTransport, mockBrainGet } from './mock-transport.mjs';
 import { createTransport } from './transport.mjs';
@@ -10,15 +10,6 @@ import { createPanels } from './panels.mjs';
 const $ = (id) => document.getElementById(id);
 const api = window.assistente;
 const log = (text) => { try { api.log(text); } catch { /* sem log */ } };
-
-const STATE_WORDS = {
-  offline: 'conectando',
-  idle: 'em repouso',
-  listening: 'ouvindo',
-  thinking: 'pensando',
-  speaking: 'falando',
-  muted: 'com microfone desligado',
-};
 
 const config = await api.config();
 let state = initialState();
