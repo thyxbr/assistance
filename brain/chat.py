@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import logging
 import math
+import re
 import sqlite3
 import time
 import uuid
@@ -65,6 +66,22 @@ Só quando o usuário estiver montando, testando ou conferindo um circuito eletr
 - nunca diga que uma montagem está certa sem ver com clareza;
 - fique entre 5 e 12 V; rede elétrica e baterias de lítio soltas ficam de fora."""
 
+VOICE_INSTRUCTIONS = """Modo de voz: esta resposta vai ser falada em voz alta, e a tela mostra o que for escrito à parte.
+- Comece pela parte falada: de 1 a 3 frases curtas, em texto corrido, sem markdown, sem listas, sem tabelas e sem links.
+- Se houver detalhes que valem a leitura (listas, passos, comparações, código, tabelas), coloque-os depois da parte falada, dentro de <painel titulo="título curto">...</painel>, em markdown.
+- Quando houver painel, diga na parte falada que os detalhes estão na tela, em vez de lê-los.
+- As fontes da pesquisa na internet aparecem na tela: não leia endereços de sites."""
+
+MODES = ("text", "voice")
+MAX_SPOKEN = 600  # characters; more than this goes to the panel
+SPOKEN_SENTENCES = 3
+PANEL_TITLE = "Detalhes"
+PANEL_ONLY_TEXT = "Os detalhes estão na tela."
+_PANEL = re.compile(
+    r"<painel(?:\s+titulo\s*=\s*(?:\"([^\"]*)\"|'([^']*)'))?\s*>(.*?)(?:</painel>|$)", re.DOTALL | re.IGNORECASE
+)
+_SENTENCE_END = re.compile(r"(?<=[.!?…])\s+")
+
 SUMMARY_PROMPT = (
     "Resuma em português a conversa abaixo entre o usuário e o assistente, em até 15 linhas. "
     "Guarde decisões, números, peças, nomes, o que ficou combinado e o que ficou pendente. "
@@ -76,6 +93,40 @@ def tokens(text: str) -> int:
     return math.ceil(len(text) / 3)
 
 
+def split_voice_reply(text: str) -> tuple[str, dict | None]:
+    """The spoken part (text outside <painel>) and the panel {"title", "markdown"} or None.
+    A spoken part over MAX_SPOKEN characters keeps its first three sentences; the rest goes
+    to the panel, so the voice never talks for minutes."""
+    titles, sections = [], []
+    for match in _PANEL.finditer(text):
+        title = (match.group(1) or match.group(2) or "").strip()
+        if title:
+            titles.append(title)
+        if match.group(3).strip():
+            sections.append(match.group(3).strip())
+    spoken = _PANEL.sub(" ", text)
+    spoken = re.sub(r"[ \t]+", " ", spoken)
+    spoken = re.sub(r"\s*\n\s*", "\n", spoken).strip()
+    overflow = ""
+    if len(spoken) > MAX_SPOKEN:
+        sentences = _SENTENCE_END.split(spoken)
+        head = " ".join(sentences[:SPOKEN_SENTENCES]).strip()
+        overflow = " ".join(sentences[SPOKEN_SENTENCES:]).strip()
+        if len(head) > MAX_SPOKEN:  # very long sentences: cut at a word
+            cut = head[: MAX_SPOKEN - 1].rsplit(" ", 1)[0].rstrip(",;:")
+            overflow = (head[len(cut):].strip() + " " + overflow).strip()
+            head = cut + "…"
+        spoken = head
+    if overflow:
+        sections.insert(0, overflow)
+    panel = None
+    if sections or titles:
+        panel = {"title": titles[0] if titles else PANEL_TITLE, "markdown": "\n\n".join(sections)}
+    if not spoken and panel is not None:
+        spoken = PANEL_ONLY_TEXT
+    return spoken, panel
+
+
 @dataclass
 class ChatReply:
     text: str
@@ -84,6 +135,7 @@ class ChatReply:
     pending: PendingAction | None = None
     needs_photo: bool = False
     warning: str | None = None
+    panel: dict | None = None
 
 
 class _OllamaGuard:
@@ -194,12 +246,15 @@ class ChatEngine:
 
     # Context
 
-    def _system(self, card: str, summary: str | None) -> list[dict]:
+    def _system(self, card: str, summary: str | None, mode: str = "text") -> list[dict]:
         context = f"Ficha:\n{card}"
         if summary:
             context += f"\n\nResumo da conversa até aqui:\n{summary}"
+        instructions = INSTRUCTIONS.format(name=self.config.assistant_name)
+        if mode == "voice":
+            instructions += "\n\n" + VOICE_INSTRUCTIONS
         return [
-            {"type": "text", "text": INSTRUCTIONS.format(name=self.config.assistant_name)},
+            {"type": "text", "text": instructions},
             {"type": "text", "text": context, "cache_control": {"type": "ephemeral"}},
         ]
 
@@ -290,8 +345,14 @@ class ChatEngine:
 
     # Conversation
 
-    def send(self, conversation_id: int, text: str, image_jpeg: bytes | None = None) -> ChatReply:
-        conversation = self.db.execute("select * from conversations where id = ?", (conversation_id,)).fetchone()
+    def send(
+        self, conversation_id: int, text: str, image_jpeg: bytes | None = None, *, mode: str = "text"
+    ) -> ChatReply:
+        """mode "voice": the reply text is only the spoken part, details go to reply.panel.
+        The history always keeps the whole reply."""
+        if mode not in MODES:
+            raise ValueError(f"Unknown mode: {mode}")
+        conversation =self.db.execute("select * from conversations where id = ?", (conversation_id,)).fetchone()
         if conversation is None:
             raise ValueError(f"Conversation not found: {conversation_id}")
         project_id = conversation["project_id"]
@@ -334,7 +395,7 @@ class ChatEngine:
             turn_id=turn_id,
             user_text=text,
         )
-        system = self._system(card, summary)
+        system = self._system(card, summary, mode)
         sources: list[dict] = []
         turn_texts: list[str] = []
         final_text = ""
@@ -387,8 +448,10 @@ class ChatEngine:
             self.pending[ctx.pending.id] = (ctx.pending, time.monotonic())
 
         unique_sources = list({s["url"]: s for s in sources}.values())
+        reply_text, panel = (final_text, None) if mode == "text" else split_voice_reply(final_text)
         return ChatReply(
-            text=final_text,
+            text=reply_text,
+            panel=panel,
             project=self._project_name(ctx.project_id),
             sources=unique_sources,
             pending=ctx.pending,

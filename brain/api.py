@@ -11,6 +11,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 from fastapi import BackgroundTasks, Body, Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from pydantic import BaseModel
@@ -137,7 +138,12 @@ def create_app(
             return {"id": start_conversation(db, project_id)}
 
     @app.post("/conversations/{conversation_id}/messages", dependencies=auth)
-    def send_message(conversation_id: int, text: str = Form(...), image: UploadFile | None = File(default=None)):
+    def send_message(
+        conversation_id: int,
+        text: str = Form(...),
+        image: UploadFile | None = File(default=None),
+        mode: Literal["text", "voice"] = Form(default="text"),
+    ):
         activity["at"] = time.monotonic()
         image_bytes = None
         if image is not None:
@@ -148,7 +154,7 @@ def create_app(
                 raise HTTPException(status_code=415, detail="A imagem precisa ser JPEG.")
         with lock:
             conversation_or_404(conversation_id)
-            reply = engine.send(conversation_id, text, image_bytes)
+            reply = engine.send(conversation_id, text, image_bytes, mode=mode)
         activity["at"] = time.monotonic()  # the reply can take a while
         return dataclasses.asdict(reply)
 
