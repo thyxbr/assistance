@@ -295,9 +295,16 @@ def test_settings_come_from_the_environment(tmp_path):
     assert s.whisper_exe == tmp_path / "bin" / "whisper" / "whisper-server.exe"
     assert s.whisper_model == tmp_path / "models" / "whisper" / "ggml-large-v3-turbo.bin"
     assert s.electron_exe == tmp_path / "electron" / "node_modules" / "electron" / "dist" / "electron.exe"
-    assert s.logs_dir == tmp_path / "logs" and s.assistant_name == "Assistente"
+    assert s.logs_dir == tmp_path / "logs" and s.assistant_name == "Thyx"
     assert (s.screen_dir / "main.js").is_file()
     assert s.voice_url == "http://127.0.0.1:8766"
+
+
+def test_the_assistant_is_called_thyx_by_default():
+    from brain.config import load_config
+
+    assert load_config({}).assistant_name == "Thyx"
+    assert load_config({"ASSISTENTE_ASSISTANT_NAME": "Lia"}).assistant_name == "Lia"
 
 
 def test_settings_overrides(tmp_path):

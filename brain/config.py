@@ -22,7 +22,7 @@ class Config:
     embed_model: str = "embeddinggemma"
     min_similarity: float = 0.35  # best in evals/run.py --sweep on 2026-12-14 (20/20 recall)
     monthly_limit_usd: float = 90.0
-    assistant_name: str = "Assistente"
+    assistant_name: str = "Thyx"  # also the wake name (voice/wake.py)
     port: int = 8765
     backup_dir: Path | None = None  # None: daily backup is off
     backup_keep_days: int = 30
