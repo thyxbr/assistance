@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite_vec
 
 DB_FILE = "assistente.db"
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 # Changes applied in order to databases created by an older version. Each version maps to
 # one or more statements, run together with the version bump in one transaction.
@@ -21,6 +21,41 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         "key text primary key, value text not null, "
         "updated_at text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')))",
         "alter table facts add column merged_into integer references facts(id) on delete set null",
+    ),
+    # Routines (reminders, watches, tasks) and the notices they leave for the user.
+    # Times are naive local PC time, AAAA-MM-DDTHH:MM:SS; created_at stays UTC.
+    4: (
+        "create table if not exists routines ("
+        "id integer primary key, "
+        "kind text not null check (kind in ('reminder', 'watch', 'task')), "
+        "title text not null, "
+        "text text not null, "
+        "schedule_json text not null, "
+        "next_run_at text, "
+        "status text not null default 'active' check (status in ('active', 'paused', 'done', 'cancelled')), "
+        "pause_reason text, "
+        "error_count integer not null default 0, "
+        "state text, "
+        "last_run_at text, "
+        "last_result text, "
+        "project_id integer references projects(id) on delete set null, "
+        "created_at text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')))",
+        "create table if not exists notices ("
+        "id integer primary key, "
+        "routine_id integer references routines(id) on delete set null, "
+        "kind text not null check (kind in ('reminder', 'watch', 'task', 'system')), "
+        "title text not null, "
+        "text text not null, "
+        "panel_title text, "
+        "panel_markdown text, "
+        "due_at text not null, "
+        "missed integer not null default 0, "
+        "status text not null default 'pending' check (status in ('pending', 'waiting', 'delivered', 'dismissed')), "
+        "delivered_how text, "
+        "created_at text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), "
+        "updated_at text)",
+        "create index if not exists notices_status on notices(status, due_at)",
+        "create index if not exists routines_due on routines(status, next_run_at)",
     ),
 }
 
@@ -142,6 +177,8 @@ def connect(data_dir: Path) -> sqlite3.Connection:
     conn.enable_load_extension(True)
     sqlite_vec.load(conn)
     conn.enable_load_extension(False)
+    # The routine scheduler has its own connection: wait for the other writer instead of failing.
+    conn.execute("pragma busy_timeout = 5000")
     conn.execute("pragma journal_mode = wal")
     conn.execute("pragma foreign_keys = on")
     conn.execute("pragma secure_delete = on")

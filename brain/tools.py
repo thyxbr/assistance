@@ -6,8 +6,9 @@ import re
 import sqlite3
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime
 
-from brain import projects
+from brain import notices, projects, routines
 from brain.embeddings import backfill
 from brain.memory import add_fact, forget_facts
 from brain.projects import normalize
@@ -51,7 +52,10 @@ TOOLS: list[dict] = [
     },
     {
         "name": "remember",
-        "description": "Grava um fato na hora. Use só quando o usuário pedir para lembrar ou anotar algo.",
+        "description": (
+            "Grava um fato na hora. Use só quando o usuário pedir para lembrar ou anotar algo. "
+            "Não use para lembrete com hora (\"me lembra de X às 19:30\"): isso é create_routine."
+        ),
         "input_schema": {
             "type": "object",
             "properties": {
@@ -164,6 +168,85 @@ TOOLS: list[dict] = [
         "input_schema": {"type": "object", "properties": {}},
     },
     {
+        "name": "create_routine",
+        "description": (
+            "Cria na hora, sem confirmação, um lembrete (reminder), uma vigia (watch) ou uma tarefa (task) com hora "
+            "marcada. \"Me lembra de X às H\" é reminder; \"avisa se...\" é watch; \"todo dia às H faz...\" é task. "
+            "Diga quando com exatamente um de: at, in_minutes, daily_time (com weekdays opcional) ou every_minutes."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": list(routines.KINDS)},
+                "title": _string("Título curto, por exemplo Treinar."),
+                "text": _string(
+                    "reminder: a frase que será falada na hora (\"Hora de treinar.\"). watch: o que conferir e "
+                    "quando avisar. task: o que fazer."
+                ),
+                "at": _string("Uma vez, em AAAA-MM-DDTHH:MM, horário do computador do usuário."),
+                "in_minutes": {"type": "integer", "description": "Uma vez, daqui a N minutos."},
+                "daily_time": _string("Todo dia neste horário, HH:MM."),
+                "weekdays": {
+                    "type": "array",
+                    "items": {"type": "integer"},
+                    "description": "Com daily_time: só nestes dias (0 = segunda ... 6 = domingo).",
+                },
+                "every_minutes": {
+                    "type": "integer",
+                    "description": "A cada N minutos (vigia: 30 ou mais; tarefa: 60 ou mais).",
+                },
+            },
+            "required": ["kind", "title", "text"],
+        },
+    },
+    {
+        "name": "list_routines",
+        "description": "Lista as rotinas ativas e pausadas (lembretes, vigias e tarefas), com número e horário.",
+        "input_schema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "update_routine",
+        "description": "Pausa, retoma ou cancela uma rotina pelo número, na hora, sem confirmação.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "integer", "description": "Número da rotina."},
+                "action": {"type": "string", "enum": list(routines.ACTIONS)},
+            },
+            "required": ["id", "action"],
+        },
+    },
+    {
+        "name": "cancel_all_routines",
+        "description": "Pede ao usuário a confirmação para cancelar todas as rotinas.",
+        "input_schema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "set_quiet_hours",
+        "description": (
+            "Muda o horário de silêncio, em que os avisos das rotinas não são falados e ficam esperando. "
+            "Use start e end (HH:MM), ou enabled false para desligar."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "start": _string("Começo, HH:MM."),
+                "end": _string("Fim, HH:MM."),
+                "enabled": {"type": "boolean", "description": "false desliga o horário de silêncio."},
+            },
+        },
+    },
+    {
+        "name": "waiting_notices",
+        "description": "Lê a lista \"Esperando você\": avisos de rotinas que não puderam ser falados.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "mark_seen": {"type": "boolean", "description": "true: marca os avisos lidos como vistos."},
+            },
+        },
+    },
+    {
         "type": "web_search_20260209",
         "name": "web_search",
         "max_uses": 3,
@@ -199,6 +282,95 @@ class ToolContext:
     pending: PendingAction | None = None
     needs_photo: bool = False
     extra: dict = field(default_factory=dict)
+    now: datetime | None = None  # local time of the conversation (ChatEngine.clock)
+    config: object | None = None
+
+
+ROUTINE_DONE = {"pause": "pausada", "resume": "retomada", "cancel": "cancelada"}
+ROUTINE_STATUS = {"active": "ativa", "paused": "pausada", "done": "terminada", "cancelled": "cancelada"}
+
+
+def _now(ctx: ToolContext) -> datetime:
+    return ctx.now or datetime.now()
+
+
+def _routine_line(routine: dict) -> str:
+    kind = routines.KIND_NAMES[routine["kind"]]
+    status = "" if routine["status"] == "active" else f" ({ROUTINE_STATUS[routine['status']]})"
+    return f"- Rotina {routine['id']}, {kind} \"{routine['title']}\": {routine['schedule']}{status}. {routine['text']}"
+
+
+def _routine_tool(ctx: ToolContext, name: str, args: dict) -> str:
+    db, now = ctx.db, _now(ctx)
+    if name == "create_routine":
+        kind = str(args.get("kind", ""))
+        try:
+            schedule = routines.parse_schedule(args, kind, now)
+            routine_id = routines.create_routine(
+                db, kind, str(args.get("title", "")), str(args.get("text", "")), schedule, now=now,
+                project_id=ctx.project_id,
+            )
+        except ValueError as error:
+            raise ToolError(str(error)) from error
+        when = routines.describe_schedule(schedule, now)
+        joiner = " para " if schedule.type == "once" else " "
+        return f"Rotina {routine_id} criada: {routines.KIND_NAMES[kind]}{joiner}{when}."
+
+    if name == "list_routines":
+        found = routines.list_routines(db, now=now)
+        return "\n".join(_routine_line(r) for r in found) or "Nenhuma rotina ativa ou pausada."
+
+    if name == "update_routine":
+        action = str(args.get("action", ""))
+        try:
+            routine = routines.set_status(db, int(args.get("id", 0)), action, now=now)
+        except (LookupError, ValueError, TypeError) as error:
+            raise ToolError(str(error)) from error
+        text = f"Rotina {routine['id']} {ROUTINE_DONE[action]}."
+        if action == "resume" and routine["next_run_at"]:
+            text += f" Próxima vez: {routine['schedule']}."
+        return text
+
+    if name == "cancel_all_routines":
+        count = len(routines.list_routines(db, now=now))
+        if count == 0:
+            return "Não há rotinas ativas ou pausadas para cancelar."
+        plural = "rotinas" if count > 1 else "rotina"
+        return _ask(
+            ctx, "cancel_all_routines", {},
+            f"Cancelar todas as {count} {plural} (lembretes, vigias e tarefas). Não dá para desfazer.",
+        )
+
+    if name == "set_quiet_hours":
+        try:
+            if args.get("enabled") is False:
+                routines.set_quiet_hours(db, None, None)
+                return "Horário de silêncio desligado: os avisos podem ser falados a qualquer hora."
+            routines.set_quiet_hours(db, args.get("start"), args.get("end"))
+        except ValueError as error:
+            raise ToolError(str(error)) from error
+        start, end = routines.quiet_window(db, ctx.config)
+        return f"Horário de silêncio: das {start:%H:%M} às {end:%H:%M}."
+
+    if name == "waiting_notices":
+        waiting = notices.waiting_notices(db)
+        if not waiting:
+            return "Nada esperando você."
+        lines = []
+        for notice in waiting:
+            when = datetime.strptime(notice["due_at"], routines.TIME_FORMAT)
+            lines.append(f"- ({when:%d/%m %H:%M}) {notice['title']}: {notice['text']}")
+        if args.get("mark_seen"):
+            for notice in waiting:
+                notices.mark(db, notice["id"], "dismissed")
+            lines.append("Marcados como vistos.")
+        return "\n".join(lines)
+
+    raise ToolError(f"Ferramenta desconhecida: {name}")
+
+
+ROUTINE_TOOLS = {"create_routine", "list_routines", "update_routine", "cancel_all_routines", "set_quiet_hours",
+                 "waiting_notices"}
 
 
 class ToolError(Exception):
@@ -234,6 +406,9 @@ def _ask(ctx: ToolContext, action: str, args: dict, description: str) -> str:
 def run_tool(ctx: ToolContext, name: str, args: dict) -> str:
     """Run one of Claude's tools. Raises ToolError for problems Claude should see."""
     db = ctx.db
+    if name in ROUTINE_TOOLS:
+        return _routine_tool(ctx, name, args)
+
     if name == "recall":
         hits = search(
             db,
@@ -368,5 +543,7 @@ def apply_pending(db: sqlite3.Connection, action: PendingAction) -> None:
         projects.merge_projects(db, args["source_id"], args["target_id"])
     elif action.action == "forget":
         forget_facts(db, args["fact_ids"])
+    elif action.action == "cancel_all_routines":
+        routines.cancel_all(db)
     else:
         raise ValueError(f"Unknown action: {action.action}")

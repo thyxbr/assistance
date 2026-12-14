@@ -15,7 +15,7 @@ def test_old_database_gains_meta_and_keeps_data(tmp_path):
     conn = connect(tmp_path)
     assert tuple(conn.execute("select text, merged_into from facts").fetchone()) == ("Mora em Curitiba", None)
     assert get_meta(conn, "profile") is None
-    assert conn.execute("pragma user_version").fetchone()[0] == SCHEMA_VERSION == 3
+    assert conn.execute("pragma user_version").fetchone()[0] == SCHEMA_VERSION
 
 
 def test_migration_is_safe_to_rerun(tmp_path):
@@ -24,7 +24,7 @@ def test_migration_is_safe_to_rerun(tmp_path):
     conn.commit()
     conn.close()
     conn = connect(tmp_path)
-    assert conn.execute("pragma user_version").fetchone()[0] == 3
+    assert conn.execute("pragma user_version").fetchone()[0] == SCHEMA_VERSION
 
 
 def test_meta_set_replaces(db):

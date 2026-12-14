@@ -26,6 +26,8 @@ class Config:
     port: int = 8765
     backup_dir: Path | None = None  # None: daily backup is off
     backup_keep_days: int = 30
+    quiet_hours: str = "22:00-07:00"  # routines do not speak in this window; "off" disables it
+    routines_daily_limit_usd: float = 1.0  # AI routines only; reminders keep working at the limit
 
 
 def default_data_dir(env: Mapping[str, str]) -> Path:
@@ -71,6 +73,8 @@ def load_config(env: Mapping[str, str] = os.environ) -> Config:
         port=int(get("PORT") or defaults.port),
         backup_dir=_backup_dir(env, get("BACKUP_DIR")),
         backup_keep_days=int(get("BACKUP_KEEP_DAYS") or defaults.backup_keep_days),
+        quiet_hours=(get("QUIET_HOURS") or defaults.quiet_hours).strip(),
+        routines_daily_limit_usd=float(get("ROUTINES_DAILY_LIMIT_USD") or defaults.routines_daily_limit_usd),
     )
 
 

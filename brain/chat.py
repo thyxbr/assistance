@@ -57,6 +57,13 @@ Projetos:
 - Quando o usuário quiser continuar um projeto, use open_project e conte onde vocês pararam.
 - Criar, juntar, arquivar ou apagar projeto e esquecer memórias só acontecem com a confirmação do usuário: use a ferramenta e espere a resposta dele.
 
+Rotinas e lembretes:
+- "Me lembra de X às H" ou "daqui a N minutos" é um lembrete com hora: use create_routine (kind reminder), com a frase que será falada na hora. Não use remember para isso.
+- "Avisa se..." é uma vigia (kind watch). "Todo dia às H faz..." é uma tarefa (kind task).
+- Criar, pausar, retomar e cancelar uma rotina não pedem confirmação. Cancelar todas pede: use cancel_all_routines e espere a resposta.
+- Depois de criar, confirme em uma frase, com o dia e a hora.
+- Rotinas não entram em contas, não enviam, não publicam e não compram nada: no máximo preparam e avisam.
+
 Fotos: se a foto não estiver clara, diga que não conseguiu ver e peça outra. Nunca afirme o que não dá para ver.
 
 Pesquisa na internet: diga de onde veio a informação.
@@ -409,6 +416,8 @@ class ChatEngine:
             project_id=project_id,
             turn_id=turn_id,
             user_text=text,
+            now=self.clock(),
+            config=self.config,
         )
         system = self._system(card, summary, mode)
         sources: list[dict] = []
