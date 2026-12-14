@@ -1,5 +1,6 @@
 """Test doubles that never touch the network."""
 
+import json
 from itertools import count
 from types import SimpleNamespace
 
@@ -126,3 +127,58 @@ class DownEmbedder:
 
     def documents(self, texts):
         return None
+
+
+class JsonLLM:
+    """Fake brain.llm.LLM for calls that answer in JSON. Without a script it answers with
+    valid, empty JSON (no groups, empty profile). `returns` queues dicts, strings or exceptions."""
+
+    def __init__(self):
+        self.queue = []
+        self.params = []
+        self.kinds = []
+
+    def returns(self, *replies):
+        self.queue.extend(replies)
+
+    @property
+    def calls(self):
+        return len(self.params)
+
+    @property
+    def all_prompts(self):
+        parts = []
+        for params in self.params:
+            parts.append(str(params.get("system", "")))
+            parts += [str(m["content"]) for m in params["messages"]]
+        return "\n".join(parts)
+
+    def create(self, kind, **params):
+        self.kinds.append(kind)
+        self.params.append(params)
+        reply = self.queue.pop(0) if self.queue else {"groups": [], "profile": ""}
+        if isinstance(reply, Exception):
+            raise reply
+        text = reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False)
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], stop_reason="end_turn", usage=usage())
+
+    def month_cost(self):
+        return 0.0
+
+
+class DownLLM:
+    """Claude is unreachable."""
+
+    def create(self, kind, **params):
+        raise ConnectionFailure()
+
+    def month_cost(self):
+        return 0.0
+
+
+def groups(*items):
+    return {"groups": list(items)}
+
+
+def profile(text):
+    return {"profile": text}

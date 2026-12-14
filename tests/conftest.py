@@ -40,3 +40,10 @@ def seeded(db, fake):
     add_fact(db, "Treinou a palavra ship no restaurante", english)
     backfill(db, fake)
     return SimpleNamespace(electronics=electronics, english=english)
+
+
+@pytest.fixture
+def llm():
+    from fakes import JsonLLM
+
+    return JsonLLM()
