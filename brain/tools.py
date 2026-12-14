@@ -132,6 +132,21 @@ TOOLS: list[dict] = [
         },
     },
     {
+        "name": "merge_projects",
+        "description": (
+            "Pede ao usuário a confirmação para juntar um projeto em outro: fatos, tópicos, itens e conversas "
+            "da origem passam para o destino, e a origem deixa de existir."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "source": _string("Nome do projeto que será juntado e deixará de existir."),
+                "target": _string("Nome do projeto que recebe tudo."),
+            },
+            "required": ["source", "target"],
+        },
+    },
+    {
         "name": "forget",
         "description": (
             "Pede ao usuário a confirmação para esquecer fatos. Use os números exatos das lembranças "
@@ -304,6 +319,18 @@ def run_tool(ctx: ToolContext, name: str, args: dict) -> str:
             "Não dá para desfazer.",
         )
 
+    if name == "merge_projects":
+        source = _project_by_name(ctx, str(args.get("source", "")))
+        target = _project_by_name(ctx, str(args.get("target", "")))
+        if source["id"] == target["id"]:
+            raise ToolError("Origem e destino são o mesmo projeto.")
+        return _ask(
+            ctx,
+            "merge_projects",
+            {"source_id": source["id"], "target_id": target["id"]},
+            projects.merge_preview(db, source["id"], target["id"]),
+        )
+
     if name == "forget":
         ids = [int(i) for i in args.get("fact_ids") or []]
         if not ids:
@@ -337,6 +364,8 @@ def apply_pending(db: sqlite3.Connection, action: PendingAction) -> None:
         projects.archive_project(db, args["project_id"])
     elif action.action == "delete_project":
         projects.delete_project(db, args["project_id"])
+    elif action.action == "merge_projects":
+        projects.merge_projects(db, args["source_id"], args["target_id"])
     elif action.action == "forget":
         forget_facts(db, args["fact_ids"])
     else:
