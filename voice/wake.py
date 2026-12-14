@@ -133,6 +133,19 @@ _END_PHRASES = frozenset({
 })
 
 
+_END_VERBS = frozenset({
+    "encerrar", "encerra", "encerre", "encerramos", "terminar", "termina", "termine", "terminamos",
+    "finalizar", "finaliza", "finalize", "finalizamos", "parar", "pare", "paramos", "desligar", "desliga",
+    "desligue",
+})
+_END_SMALL = frozenset({
+    "vamos", "pode", "podemos", "podes", "vou", "quero", "queria", "gostaria", "de", "a", "o", "as", "os",
+    "conversa", "dialogo", "papo", "assunto", "por", "enquanto", "agora", "hoje", "aqui", "ja", "ta", "bom",
+    "entao", "ok", "okay", "beleza", "pronto", "certo", "favor", "isso", "e", "so", "assim", "mesmo",
+    "voce", "essa", "esta", "nossa", "tudo", "bem", "era", "eu", "acho", "que", "da", "do", "mais",
+})
+
+
 def is_end_phrase(text: str) -> bool:
     """True when the whole sentence only asks to end the conversation ("pode encerrar",
     "tchau, obrigado", "valeu"). A sentence that goes on to ask something is not one."""
@@ -144,4 +157,7 @@ def is_end_phrase(text: str) -> bool:
         words.pop(0)
     if not words:
         return thanked
-    return " ".join(words) in _END_PHRASES
+    if " ".join(words) in _END_PHRASES:
+        return True
+    # A free sentence: an ending verb, and nothing else but small words ("vamos encerrar por enquanto").
+    return any(w in _END_VERBS for w in words) and all(w in _END_VERBS or w in _END_SMALL for w in words)

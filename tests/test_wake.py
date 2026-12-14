@@ -92,6 +92,9 @@ from voice.wake import is_end_phrase
     "Encerrar.", "pode encerrar", "Encerra a conversa.", "Tchau!", "Tchau, obrigado.", "Obrigado.",
     "Ok, obrigado!", "Valeu.", "É só isso.", "Era só isso, obrigada.", "Pode parar.", "Chega.",
     "Até mais.", "Pode dormir.", "Beleza, valeu.",
+    "Vamos encerrar por enquanto.", "Pode encerrar a conversa, por favor.", "Quero encerrar.",
+    "Vamos terminar por hoje.", "Ok, pode desligar.", "Pode finalizar, obrigado.", "Encerrar o diálogo agora.",
+    "Já podemos encerrar.", "Por hoje é só.",
 ])
 def test_stop_phrases(text):
     assert is_end_phrase(text)
@@ -100,6 +103,8 @@ def test_stop_phrases(text):
 @_pytest.mark.parametrize("text", [
     "", "Obrigado, e quanto é dois mais dois?", "Para onde eu vou amanhã?", "Encerrar o projeto Casa",
     "Tchau é como se fala adeus?", "Que horas são?", "Chega de chuva amanhã?",
+    "Desliga a luz da sala.", "Vamos terminar o circuito?", "Como encerrar um programa travado?",
+    "Quero parar de fumar.",
 ])
 def test_not_stop_phrases(text):
     assert not is_end_phrase(text)

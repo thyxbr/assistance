@@ -181,7 +181,7 @@ O nome só vale **na primeira palavra**. "Eu falei com o Thyx ontem" não acorda
 **Conversa contínua.** Depois de responder, ele continua ouvindo **sem precisar do nome** por 10 segundos: a esfera fica verde e aparece "Pode continuar falando. Diga “encerrar” para terminar.". Cada resposta abre mais 10 segundos. A conversa termina:
 
 - depois de **10 segundos em silêncio**; ou
-- quando você diz só **"encerrar"**, **"pode encerrar"**, **"tchau"**, **"valeu"**, **"obrigado"**, **"é só isso"** ou **"pode parar"**. Ele não manda isso para o Claude e volta a dormir em silêncio.
+- quando você pede para encerrar, numa frase que só diz isso: **"encerrar"**, **"vamos encerrar por enquanto"**, **"pode terminar por hoje"**, **"tchau"**, **"valeu"**, **"obrigado"**, **"é só isso"**, **"pode parar"**. Ele não manda isso para o Claude e volta a dormir em silêncio.
 
 Depois disso, é preciso dizer "Thyx" de novo. Durante esses 10 segundos, tudo o que for dito perto do microfone vai para o Claude, mesmo sem o nome. Mudo, a barra de espaço e desligar o nome também encerram a conversa.
 
