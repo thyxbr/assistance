@@ -84,12 +84,13 @@ Cole a chave quando ele pedir. Ela não aparece na tela, e isso é normal. **Nun
 
 ### 7. Voz e tela (etapa 2)
 
-Neste PC isso já foi feito em 14/12/2026. Os passos ficam aqui para reinstalar ou montar em outro computador. Rode de dentro da pasta do projeto, nesta ordem:
+Neste PC falta só o passo 1 (os passos 2 a 5 já foram feitos em 14/12/2026). Os outros ficam aqui para reinstalar ou montar em outro computador. Rode de dentro da pasta do projeto, nesta ordem:
 
 ```powershell
-# 1. Registra os comandos novos (assistente-tela, assistente-voz, assistente-backup).
+# 1. Registra os comandos novos (assistente-tela, assistente-voz, assistente-backup)
+#    e instala as peças de voz (Pipecat e Piper) nas versões testadas.
 #    Antes, feche o assistente-cerebro e o assistente, senão o Windows não deixa trocar os arquivos.
-& "$env:LOCALAPPDATA\Assistente\venv\Scripts\python.exe" -m pip install -e ".[dev]"
+& "$env:LOCALAPPDATA\Assistente\venv\Scripts\python.exe" -m pip install -e ".[dev,voice]"
 
 # 2. Modelo do Whisper (1,6 GB): baixa e confere a "impressão digital" do arquivo
 powershell -ExecutionPolicy Bypass -File scripts\get-whisper-model.ps1
@@ -123,15 +124,23 @@ O whisper foi compilado para este processador. Em outro PC (por exemplo, o servi
 
 ## Conversar por voz
 
-Abra um terminal e rode:
+**Na primeira vez neste PC**, faça antes estes dois passos:
+
+1. Feche o `assistente-cerebro` e o `assistente` antigos, se estiverem abertos (Ctrl+C em cada terminal).
+2. Abra o assistente pelo atalho que já vem na pasta do projeto, sem instalar nada:
+
+```powershell
+cd "$env:OneDrive\Documentos\Projetos\assistente"
+.\assistente-tela.cmd
+```
+
+O atalho funciona sempre. Se preferir digitar só `assistente-tela` em qualquer pasta, rode uma vez o passo 1 da seção "7. Voz e tela" (o `pip install`). Depois disso, basta abrir um terminal e rodar:
 
 ```powershell
 assistente-tela
 ```
 
 Ele liga o cérebro (se ainda não estiver ligado), o Whisper, o servidor de voz e abre a janela. Leva uns 25 segundos. Quando a esfera aparecer com a legenda **"Segure a barra de espaço para falar."**, está pronto.
-
-> Enquanto você não rodar o passo 1 da instalação acima, o comando `assistente-tela` ainda não existe. Use, de dentro da pasta do projeto: `& "$env:LOCALAPPDATA\Assistente\venv\Scripts\python.exe" -m voice.launcher`
 
 Se um `assistente-cerebro` antigo (da etapa 1) já estiver aberto, o `assistente-tela` avisa e para: feche o cérebro antigo com Ctrl+C e rode de novo.
 
@@ -245,6 +254,12 @@ Na primeira cópia, o cérebro cria uma chave e guarda no Gerenciador de Credenc
 
 ```powershell
 assistente-backup --export-key
+```
+
+Se o comando `assistente-backup` ainda não existir (falta o passo 1 da seção 7), rode o mesmo de dentro da pasta do projeto:
+
+```powershell
+& "$env:LOCALAPPDATA\Assistente\venv\Scripts\python.exe" -m brain.backup --export-key
 ```
 
 Ele pergunta se você quer mesmo ver a chave e mostra na tela. Não salve a chave num arquivo dentro do OneDrive.
