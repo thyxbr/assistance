@@ -62,7 +62,9 @@ class LLM:
         if self.month_cost() >= self.monthly_limit_usd:
             raise BudgetExceeded
         params.setdefault("model", self.model)
-        message = self.client.messages.create(**params)
+        # Requests that use beta features go through the beta endpoint.
+        endpoint = self.client.beta.messages if "betas" in params else self.client.messages
+        message = endpoint.create(**params)
         usage = message.usage
         with self.db:
             self.db.execute(

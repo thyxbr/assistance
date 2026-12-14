@@ -8,7 +8,13 @@ from pathlib import Path
 import sqlite_vec
 
 DB_FILE = "assistente.db"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+# Changes applied in order to databases created by an older version.
+MIGRATIONS = {
+    # Last message id covered by conversations.summary.
+    2: "alter table conversations add column summarized_until integer",
+}
 
 NOW = "(strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"
 
@@ -131,8 +137,15 @@ def connect(data_dir: Path) -> sqlite3.Connection:
     conn.execute("pragma journal_mode = wal")
     conn.execute("pragma foreign_keys = on")
     conn.execute("pragma secure_delete = on")
-    if conn.execute("pragma user_version").fetchone()[0] < SCHEMA_VERSION:
-        conn.executescript(SCHEMA)
-        conn.execute(f"pragma user_version = {SCHEMA_VERSION}")
+    version = conn.execute("pragma user_version").fetchone()[0]
+    if version < SCHEMA_VERSION:
+        if version < 1:
+            conn.executescript(SCHEMA)
+            version = 1
+        for target in sorted(MIGRATIONS):
+            if version < target:
+                conn.execute(MIGRATIONS[target])
+                version = target
+        conn.execute(f"pragma user_version = {version}")
         conn.commit()
     return conn

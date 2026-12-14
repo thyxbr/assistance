@@ -111,7 +111,7 @@ def forget_facts(db: sqlite3.Connection, fact_ids: list[int]) -> None:
         if turns:
             photo_paths = [r[0] for r in db.execute(f"select path from photos where turn_id in ({turn_marks})", turns)]
             db.execute(
-                f"update conversations set summary = null where id in "
+                f"update conversations set summary = null, summarized_until = null where id in "
                 f"(select conversation_id from messages where turn_id in ({turn_marks}))",
                 turns,
             )

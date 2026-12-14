@@ -23,6 +23,7 @@ class FakeClient:
         self.calls = []
         self.replies = list(replies or [])
         self.messages = SimpleNamespace(create=self._create)
+        self.beta = SimpleNamespace(messages=self.messages)
 
     def _create(self, **params):
         self.calls.append(params)
