@@ -40,8 +40,37 @@ const MOCK_FACTS = [
   { fact_id: 2, text: 'Filtro do ar trocado em novembro', project: 'Casa', date: '2026-11-20' },
 ];
 
+// Rotinas e avisos de exemplo, em memória: os botões do painel funcionam de verdade aqui.
+const pad = (n) => String(n).padStart(2, '0');
+function localIso(date) {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:00`;
+}
+const inMinutes = (m) => localIso(new Date(Date.now() + m * 60000));
+
+const mockRoutines = [
+  { id: 1, kind: 'reminder', title: 'Treinar', text: 'Hora de treinar.', schedule: 'hoje às 19:30', next_run_at: inMinutes(90), status: 'active', pause_reason: null, last_run_at: null, last_result: null, error_count: 0 },
+  { id: 2, kind: 'task', title: 'Resumo de tecnologia', text: 'Faça um resumo das notícias de tecnologia.', schedule: 'todo dia às 08:00', next_run_at: inMinutes(60 * 14), status: 'active', pause_reason: null, last_run_at: null, last_result: null, error_count: 0 },
+  { id: 3, kind: 'watch', title: 'Nova versão do Godot', text: 'Avise se sair uma versão nova.', schedule: 'a cada 60 minutos', next_run_at: inMinutes(25), status: 'paused', pause_reason: 'Pausada depois de três erros seguidos.', last_run_at: null, last_result: null, error_count: 3 },
+];
+const mockNotices = [
+  { id: 11, routine_id: null, kind: 'reminder', title: 'Beber água', text: 'Hora de beber água.', panel: null, due_at: inMinutes(-50), missed: false, status: 'waiting' },
+  { id: 12, routine_id: null, kind: 'reminder', title: 'Ligar para o dentista', text: 'Ligar para o dentista.', panel: null, due_at: inMinutes(-60 * 20), missed: true, status: 'waiting' },
+];
+const noticeListeners = [];
+const notifyNotices = () => noticeListeners.forEach((fn) => fn(mockNotices.filter((n) => n.status === 'waiting').length));
+
 /** Dados de exemplo no lugar do cérebro (só no modo simulado). */
 export async function mockBrainGet(path, params = {}) {
+  if (path === '/routines') return mockRoutines.filter((r) => r.status === 'active' || r.status === 'paused').map((r) => ({ ...r }));
+  if (path === '/notices') return mockNotices.filter((n) => n.status === (params.status === 'due' ? 'pending' : 'waiting')).map((n) => ({ ...n }));
+  if (path === '/routines/status') {
+    return {
+      quiet_hours: { enabled: true, start: '22:00', end: '07:00', now_quiet: false },
+      spent_today_usd: 0.12, daily_limit_usd: 1, limit_reached: false,
+      active: mockRoutines.filter((r) => r.status === 'active').length,
+      waiting: mockNotices.filter((n) => n.status === 'waiting').length,
+    };
+  }
   if (path === '/projects') return MOCK_PROJECTS;
   if (path === '/usage') return { month_usd: 1.23, limit_usd: 20 };
   if (path === '/facts') {
@@ -49,6 +78,36 @@ export async function mockBrainGet(path, params = {}) {
     return MOCK_FACTS.filter((f) => !q || `${f.text} ${f.project}`.toLowerCase().includes(q));
   }
   throw new Error('caminho não permitido');
+}
+
+/** O mesmo contrato de window.assistente.brainPost: {ok, status, body}. Só os caminhos permitidos. */
+export async function mockBrainPost(path) {
+  let m = /^\/routines\/(\d+)\/(pause|resume|cancel)$/.exec(path);
+  if (m) {
+    const r = mockRoutines.find((x) => x.id === Number(m[1]));
+    if (!r) return { ok: false, status: 404, body: null };
+    const to = { pause: 'paused', resume: 'active', cancel: 'cancelled' }[m[2]];
+    const valid = (m[2] === 'pause' && r.status === 'active') || (m[2] === 'resume' && r.status === 'paused') || (m[2] === 'cancel' && (r.status === 'active' || r.status === 'paused'));
+    if (!valid) return { ok: false, status: 409, body: null };
+    r.status = to;
+    r.pause_reason = to === 'paused' ? 'Pausada por você.' : null;
+    return { ok: true, status: 200, body: { ok: true, routine: { ...r } } };
+  }
+  m = /^\/notices\/(\d+)\/dismiss$/.exec(path);
+  if (m) {
+    const n = mockNotices.find((x) => x.id === Number(m[1]));
+    if (!n) return { ok: false, status: 404, body: null };
+    n.status = 'dismissed';
+    notifyNotices();
+    return { ok: true, status: 200, body: { ok: true } };
+  }
+  if (path === '/notices/dismiss-all') {
+    let count = 0;
+    for (const n of mockNotices) if (n.status === 'waiting') { n.status = 'dismissed'; count += 1; }
+    notifyNotices();
+    return { ok: true, status: 200, body: { dismissed: count } };
+  }
+  return { ok: false, status: 404, body: null };
 }
 
 function reply(text, extra = {}) {
@@ -105,6 +164,7 @@ export function createMockTransport({ assistantName = 'Assistente', demo = true 
   }
 
   const emit = (msg) => messageFns.forEach((fn) => fn(msg));
+  noticeListeners.push((count) => emit({ type: 'waiting', count }));
   const status = (s) => statusFns.forEach((fn) => fn(s));
   const at = (ms, fn) => timers.push(setTimeout(fn, ms));
   const clearTimers = () => { timers.forEach(clearTimeout); timers = []; };
@@ -164,8 +224,9 @@ export function createMockTransport({ assistantName = 'Assistente', demo = true 
       status('connecting');
       setTimeout(() => {
         status('connected');
-        emit({ type: 'hello', version: 1, assistant: assistantName, project: null });
+        emit({ type: 'hello', version: 2, assistant: assistantName, project: null });
         setPhase('idle');
+        emit({ type: 'waiting', count: mockNotices.filter((n) => n.status === 'waiting').length });
         if (demo) runDemo();
       }, 150);
     },

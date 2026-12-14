@@ -1,7 +1,7 @@
 // Tela do assistente: junta a esfera, o áudio, o transporte, a tecla de falar e a legenda.
 import { createOrb, PHASE_COLORS, STATE_WORDS } from './orb.mjs';
 import { createAudioMeter } from './audio.mjs';
-import { createMockTransport, mockBrainGet } from './mock-transport.mjs';
+import { createMockTransport, mockBrainGet, mockBrainPost } from './mock-transport.mjs';
 import { createTransport } from './transport.mjs';
 import { initialState, reduce } from './protocol.mjs';
 import { createPtt } from './ptt.mjs';
@@ -19,6 +19,10 @@ function render() {
   $('name').textContent = state.assistant || assistantName;
   $('st').textContent = STATE_WORDS[state.phase] || '';
   $('pj').textContent = state.project ? `Projeto ${state.project}` : 'Conversa geral';
+  const badge = $('rotbadge');
+  badge.hidden = state.waitingCount <= 0;
+  badge.textContent = state.waitingCount > 99 ? '99+' : String(state.waitingCount);
+  $('rotbtn').setAttribute('aria-label', state.waitingCount > 0 ? `Rotinas, ${state.waitingCount} esperando você` : 'Rotinas');
   $('cap').textContent = state.caption;
   $('cap').classList.toggle('error', state.captionLevel === 'error');
   // The reply's warning (e.g. Ollama down) shows under the caption, panel or not
@@ -88,6 +92,7 @@ panels = createPanels({
   getState: () => state,
   transport,
   brainGet: config.mock ? mockBrainGet : (path, params) => api.brainGet(path, params),
+  brainPost: config.mock ? mockBrainPost : (path) => api.brainPost(path),
   openExternal: (url) => api.openExternal(url),
   log,
 });

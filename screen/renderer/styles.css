@@ -54,6 +54,17 @@ h1 #pj{display:block;font-size:14px;color:var(--ink)}
 .card{margin:0 0 16px;padding:14px 16px;border:1px solid var(--now);border-radius:16px;background:#0a1714}
 .card p{margin:0}
 .muted{color:var(--soft)}
+.side button{position:relative}
+.badge{position:absolute;top:4px;right:8px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--now);color:#07110f;font-size:12px;font-weight:700;line-height:20px;text-align:center}
+.rrow{flex-wrap:wrap}
+.rrow p{flex:1 1 14em}
+.row .flag,.flag{color:#ffd59a}
+.rrow button,.acts button.main{min-height:44px}
+.rrow button{border:1px solid var(--line);border-radius:22px}
+.rrow button:hover{border-color:var(--now);color:var(--now)}
+.rrow button:disabled{color:var(--soft);cursor:default}
+.statusline{margin-top:22px;padding-top:12px;border-top:1px solid var(--line);font-size:14px}
+.statusline p{margin:0 0 4px}
 
 /* Texto em markdown montado com textContent (markdown.mjs). */
 .md h3,.md h4{margin:18px 0 4px;font-size:16px;font-weight:600}
