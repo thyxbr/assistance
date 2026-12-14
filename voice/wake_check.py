@@ -53,6 +53,9 @@ def phrases(name: str) -> dict[str, list[str]]:
             "Te quis muito bem.",
             "Chique demais esse lugar.",
             "Tique-taque.",
+            # Real words that are also accepted spellings of the name: the cost of keeping them.
+            "Chiques demais esses lugares.",
+            "Tiques nervosos são comuns.",
         ],
     }
 
