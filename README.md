@@ -193,6 +193,7 @@ Detalhes:
 | O que aparece | O que fazer |
 | --- | --- |
 | `assistente-tela` diz "Antes de abrir, falta instalar" | Rode o comando que ele mostra ao lado de cada item |
+| Depois de um Ctrl+C aparece "Deseja finalizar o arquivo em lotes (S/N)?" | Digite `S` e Enter. Tudo já foi desligado. O jeito normal de sair é fechar a janela |
 | "O cérebro que já está ligado é de uma versão antiga" | Feche o `assistente-cerebro` aberto (Ctrl+C) e rode `assistente-tela` de novo |
 | O Windows pergunta sobre o Firewall para o `python.exe` | Na primeira vez pode acontecer. Permita **só em redes privadas**: tudo fica no próprio PC (127.0.0.1) |
 | A legenda fica em "Conectando ao assistente..." | O servidor de voz não está no ar. Veja `%LOCALAPPDATA%\Assistente\logs\voice.log` |
@@ -216,6 +217,8 @@ $py = "$env:LOCALAPPDATA\Assistente\venv\Scripts\python.exe"
 & $py -m voice.selfcheck            # conversa completa com um cérebro de teste (não gasta nada)
 assistente-tela --mock              # só a janela, com uma conversa simulada
 ```
+
+Se os comandos ainda não estiverem instalados, use `.\assistente-tela.cmd` de dentro da pasta do projeto, com as mesmas opções (`.\assistente-tela.cmd --mock`, `.\assistente-tela.cmd --sem-janela`).
 
 Para conferir com o Claude de verdade (gasta uma pergunta, uns US$ 0,02): abra `assistente-tela --sem-janela` num terminal e, em outro, rode `& $py -m voice.selfcheck --real-brain`.
 
