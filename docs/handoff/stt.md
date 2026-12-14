@@ -68,3 +68,70 @@ Conferidas no `whisper-server.exe --help` de verdade: `-m` (modelo), `--host`, `
 padrão), `-sns` (suprimir tokens de não-fala), `-dev` (qual GPU). `GET /health` responde 503 enquanto o
 modelo carrega e 200 quando está pronto. `POST /inference` aceita multipart com `file`, `language`,
 `temperature`, `response_format`, `prompt` e outros.
+
+## Benchmark (`python -m voice.bench_stt`, 14/12/2026)
+
+Cada linha: o mesmo áudio transcrito 5 vezes pelo `whisper-server` (modelo `ggml-large-v3-turbo`,
+idioma `pt`, `temperature=0`). O áudio padrão é gerado com a voz "Microsoft Maria Desktop" (pt-BR) do
+Windows em `%LOCALAPPDATA%\Assistente\tmp\bench-pt.wav`.
+
+| Modo | Áudio | Ligar (carga + aquecimento) | Mediana | Pior | Fator de tempo real |
+| --- | --- | --- | --- | --- | --- |
+| GPU (Vulkan, RX 9070 XT) | frase padrão, 9,8 s | 4,33 s | 0,25 s | 0,25 s | 0,025 |
+| GPU (Vulkan, RX 9070 XT) | frase curta, 5,8 s | 3,86 s | 0,23 s | 0,23 s | 0,039 |
+| CPU (`--cpu`, 4 threads, padrão do servidor) | frase padrão, 9,8 s | 23,67 s | 20,09 s | 21,25 s | 2,060 |
+
+**Meta cumprida:** 5,8 s de fala em 0,23 s na GPU (a meta era até 1,5 s para 5 s). O texto saiu certo nos
+dois modos:
+
+- 9,8 s: "Oi, assistente. Qual é a previsão do tempo para amanhã em São Paulo e o que eu tenho marcado na agenda?"
+- 5,8 s: "Abre o projeto da reforma da casa e me diz o que falta fazer."
+
+A CPU é cerca de 80 vezes mais lenta e não serve para conversa: o modo `-ng` só vale como diagnóstico.
+A primeira carga do modelo depois da compilação levou 12,8 s (compilação dos shaders do Vulkan); as
+seguintes, cerca de 4 s.
+
+Comandos:
+
+```powershell
+python -m voice.bench_stt                 # GPU, frase padrão
+python -m voice.bench_stt --cpu           # CPU
+python -m voice.bench_stt --wav ARQUIVO   # outro áudio (convertido com o ffmpeg se não for WAV 16 kHz mono)
+python -m voice.whisper_server            # liga o servidor na porta 8767 e espera Ctrl+C
+```
+
+O benchmark escreve só em `%LOCALAPPDATA%\Assistente\tmp` (o WAV gerado) e em `logs\whisper.log`;
+não toca no banco de dados.
+
+## O que a integração precisa saber
+
+- `WhisperServer.start()` espera `GET /health` responder 200 (o servidor responde 503 enquanto carrega o
+  modelo) e, com `warm_up=True`, transcreve 1 s de silêncio uma vez. Erros viram `WhisperServerError`
+  com mensagem em português (executável ou modelo faltando, porta ocupada, processo que fechou com as
+  últimas linhas do log, tempo esgotado). `stop()` mata a árvore de processos com `taskkill /T /F` no
+  Windows (o `python.exe` do venv é um lançador com um processo filho) e pode ser chamado mais de uma vez.
+- Comando usado: `whisper-server.exe -m <modelo> --host 127.0.0.1 --port 8767 -l pt -nt` (mais `-t N`
+  e `-ng` quando pedidos). A flash attention já vem ligada por padrão nesta versão.
+- `WhisperServerSTT` devolve **exatamente um** `TranscriptionFrame` por trecho, inclusive quando o trecho
+  não tem áudio nenhum (por exemplo, se o `PushToTalkGate` mandar início e fim sem áudio entre eles, ou o
+  serviço estiver mudo): nesse caso a classe empurra um `TranscriptionFrame("")` na hora. Em erro HTTP,
+  um `ErrorFrame` (não fatal, sem `exception`, para o Pipecat não marcar o serviço como inutilizável) sobe
+  antes da transcrição vazia.
+- Trechos em silêncio (RMS da janela de 30 ms mais alta abaixo de 200) não vão para o servidor. O trecho
+  inclui até 1 s de áudio antes do início e 0,5 s de silêncio no fim (comportamento do Pipecat).
+- `clean_transcript` tira marcas entre colchetes, parênteses, asteriscos e notas musicais, e as frases
+  inventadas no silêncio (créditos de legenda, "Amara.org", "Obrigado por assistir", "Inscreva-se no
+  canal", "Deixe seu like", "Ative o sininho", "Até o próximo vídeo"), frase por frase. Decisão: um
+  "Obrigado." sozinho é **mantido**, porque o usuário pode estar agradecendo de verdade e o silêncio puro
+  já é barrado antes de chegar ao Whisper.
+- A sessão `aiohttp` é única por serviço e fechada em `stop`/`cancel`/`cleanup`.
+
+## Problemas e desvios
+
+- O `VsDevCmd.bat` desta máquina não põe o CMake e o Ninja das Build Tools no PATH (avisa que não acha o
+  `vswhere.exe`). O script acrescenta os caminhos deles à mão.
+- O Windows PowerShell 5.1 lê scripts sem BOM como ANSI; os dois `.ps1` estão em UTF-8 **com BOM** para os
+  acentos das mensagens saírem certos. Mantenha assim ao editar.
+- O espaço livre no C: caiu de cerca de 7 GB para cerca de 5,1 GB depois do modelo (1,6 GB) e dos
+  executáveis (0,09 GB). Todo o resto ficou no D:.
+- Nenhum pacote do pip foi instalado.
