@@ -46,10 +46,11 @@ function localIso(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:00`;
 }
 const inMinutes = (m) => localIso(new Date(Date.now() + m * 60000));
+const tomorrowAt = (hour) => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(hour, 0, 0, 0); return localIso(d); };
 
 const mockRoutines = [
   { id: 1, kind: 'reminder', title: 'Treinar', text: 'Hora de treinar.', schedule: 'hoje às 19:30', next_run_at: inMinutes(90), status: 'active', pause_reason: null, last_run_at: null, last_result: null, error_count: 0 },
-  { id: 2, kind: 'task', title: 'Resumo de tecnologia', text: 'Faça um resumo das notícias de tecnologia.', schedule: 'todo dia às 08:00', next_run_at: inMinutes(60 * 14), status: 'active', pause_reason: null, last_run_at: null, last_result: null, error_count: 0 },
+  { id: 2, kind: 'task', title: 'Resumo de tecnologia', text: 'Faça um resumo das notícias de tecnologia.', schedule: 'todo dia às 08:00', next_run_at: tomorrowAt(8), status: 'active', pause_reason: null, last_run_at: null, last_result: null, error_count: 0 },
   { id: 3, kind: 'watch', title: 'Nova versão do Godot', text: 'Avise se sair uma versão nova.', schedule: 'a cada 60 minutos', next_run_at: inMinutes(25), status: 'paused', pause_reason: 'Pausada depois de três erros seguidos.', last_run_at: null, last_result: null, error_count: 3 },
 ];
 const mockNotices = [
@@ -117,7 +118,12 @@ function reply(text, extra = {}) {
   };
 }
 
-export function createMockTransport({ assistantName = 'Assistente', demo = true } = {}) {
+const CALIBRATION_STEPS = [
+  { heard: 'Thyx', ok: true }, { heard: 'Tics', ok: false }, { heard: 'Thix', ok: true },
+  { heard: 'Tics', ok: false }, { heard: 'Fix', ok: false },
+];
+
+export function createMockTransport({ assistantName = 'Thyx', demo = true, announceAfterMs = 30000 } = {}) {
   const ctx = new AudioContext();
   const messageFns = [];
   const statusFns = [];
@@ -170,6 +176,43 @@ export function createMockTransport({ assistantName = 'Assistente', demo = true 
   const clearTimers = () => { timers.forEach(clearTimeout); timers = []; };
 
   function setPhase(p) { phase = p; emit({ type: 'state', state: p }); }
+
+  // ---- nome de chamada simulado ----
+  let wakeOn = true;
+  let muted = false;
+  let calibrated = false;
+  let calibrationTimers = [];
+  const emitWake = (state) => emit({
+    type: 'wake', enabled: wakeOn, name: assistantName, calibrated,
+    state: !wakeOn || muted ? 'off' : (state || 'waiting'),
+  });
+  const calibrationMsg = (status, step, extra = {}) => emit({
+    type: 'calibration', status, step, total: 5, heard: null, ok: null,
+    recognized_before: null, recognized_after: null, variants: null, text: null, ...extra,
+  });
+  function stopCalibration() { calibrationTimers.forEach(clearTimeout); calibrationTimers = []; }
+  function startCalibration() {
+    stopCalibration();
+    CALIBRATION_STEPS.forEach((sample, i) => {
+      const step = i + 1;
+      calibrationTimers.push(setTimeout(() => calibrationMsg('listening', step), i * 1700));
+      calibrationTimers.push(setTimeout(() => calibrationMsg('heard', step, sample), i * 1700 + 900));
+    });
+    calibrationTimers.push(setTimeout(() => {
+      calibrated = true;
+      calibrationMsg('done', 5, {
+        recognized_before: 2, recognized_after: 5, variants: ['Tics', 'Thix'],
+        text: 'Agora reconheço 5 de 5. Aprendi duas grafias: Tics e Thix.',
+      });
+      emitWake();
+    }, 5 * 1700));
+  }
+  function simulateAnnouncement() {
+    emit({
+      type: 'announcement', id: 101, kind: 'reminder', title: 'Beber água',
+      text: 'Lembrete: hora de beber água.', panel: null, spoken: true, missed: false,
+    });
+  }
   function listen() { setPhase('listening'); if (micEnabled) syllables(micGain, 30, 0.1); }
   function speak(msg, seconds, after = 0) {
     at(after, () => emit(msg));
@@ -178,6 +221,8 @@ export function createMockTransport({ assistantName = 'Assistente', demo = true 
   }
 
   function runDemo() {
+    at(100, () => emitWake('hearing')); // the name being checked, as the real server would show it
+    at(290, () => emitWake('waiting'));
     at(300, listen);
     at(1300, () => { silence(micGain); emit({ type: 'transcript', text: 'compara três fontes de 5 V' }); setPhase('thinking'); });
     speak(reply('Separei três opções. A melhor para os servos é a de 3 ampères; os detalhes estão no painel.', {
@@ -226,13 +271,20 @@ export function createMockTransport({ assistantName = 'Assistente', demo = true 
         status('connected');
         emit({ type: 'hello', version: 2, assistant: assistantName, project: null });
         setPhase('idle');
+        emitWake();
         emit({ type: 'waiting', count: mockNotices.filter((n) => n.status === 'waiting').length });
+        setTimeout(simulateAnnouncement, announceAfterMs); // not tied to the demo's timers: a key press must not cancel it
         if (demo) runDemo();
       }, 150);
     },
     send(message) {
       if (!message || typeof message !== 'object') return;
-      if (message.type === 'ptt') onPtt(message.state);
+      if (message.type === 'mute') { muted = message.muted === true; if (muted) stopCalibration(); emitWake(); }
+      else if (message.type === 'wake') { wakeOn = message.enabled === true; emitWake(); }
+      else if (message.type === 'calibrate') {
+        if (message.action === 'start' && wakeOn && !muted) startCalibration();
+        else if (message.action === 'cancel') { stopCalibration(); calibrationMsg('cancelled', 0); }
+      } else if (message.type === 'ptt') onPtt(message.state);
       else if (message.type === 'stop') { clearTimers(); silence(botGain); setPhase('idle'); }
       else if (message.type === 'confirm') {
         emit({ type: 'notice', level: 'info', text: message.accept ? 'Pronto, guardei.' : 'Tudo bem, não guardei.' });

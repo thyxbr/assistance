@@ -6,6 +6,7 @@ import { createTransport } from './transport.mjs';
 import { initialState, reduce } from './protocol.mjs';
 import { createPtt } from './ptt.mjs';
 import { createPanels } from './panels.mjs';
+import { kindLabel } from './routines.mjs';
 
 const $ = (id) => document.getElementById(id);
 const api = window.assistente;
@@ -15,10 +16,31 @@ const config = await api.config();
 let state = initialState();
 let assistantName = config.assistantName;
 
+// The announcement card above the caption: gone after 20 s or on click.
+const ANNOUNCEMENT_MS = 20000;
+let shownAnnouncement = null;
+let announcementTimer = null;
+
+function renderAnnouncement() {
+  const a = state.announcement;
+  if (a === shownAnnouncement) return;
+  shownAnnouncement = a;
+  clearTimeout(announcementTimer);
+  const card = $('ann');
+  card.hidden = !a;
+  if (!a) return;
+  $('ann-kind').textContent = a.missed ? `${kindLabel(a.kind)} perdido` : kindLabel(a.kind);
+  $('ann-title').textContent = a.title;
+  $('ann-title').hidden = !a.title;
+  $('ann-text').textContent = a.text;
+  announcementTimer = setTimeout(() => dispatch({ type: 'announcement-closed' }), ANNOUNCEMENT_MS);
+}
+
 function render() {
   $('name').textContent = state.assistant || assistantName;
   $('st').textContent = STATE_WORDS[state.phase] || '';
   $('pj').textContent = state.project ? `Projeto ${state.project}` : 'Conversa geral';
+  renderAnnouncement();
   const badge = $('rotbadge');
   badge.hidden = state.waitingCount <= 0;
   badge.textContent = state.waitingCount > 99 ? '99+' : String(state.waitingCount);
@@ -53,7 +75,7 @@ const orb = createOrb($('orb'), {
 
 // ---- transporte ----
 const transport = config.mock
-  ? createMockTransport({ assistantName })
+  ? createMockTransport({ assistantName, demo: !config.selftestOpen, announceAfterMs: config.selftestOpen === 'ann' ? 1500 : 30000 })
   : createTransport({ api, log });
 
 function attachStreams() {
@@ -116,6 +138,8 @@ canvas.addEventListener('pointerdown', (e) => {
   ptt.pointerDown();
 });
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, () => ptt.pointerUp());
+
+$('ann').addEventListener('click', () => dispatch({ type: 'announcement-closed' }));
 
 // ---- mudo ----
 $('mic').addEventListener('click', () => {

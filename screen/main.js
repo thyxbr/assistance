@@ -83,7 +83,7 @@ async function readJson(res, what) {
 function registerIpc() {
   ipcMain.handle('assistente:config', (event) => {
     fromOwnPage(event);
-    return { assistantName: settings.assistantName, mock: settings.mock };
+    return { assistantName: settings.assistantName, mock: settings.mock, selftestOpen: settings.selftestOpen };
   });
 
   ipcMain.handle('assistente:offer', async (event, offer) => {
@@ -229,6 +229,14 @@ function createWindow() {
   if (settings.selftest) {
     wc.setAudioMuted(true);
     wc.once('did-finish-load', () => {
+      if (settings.selftestOpen && settings.selftestOpen !== 'ann') {
+        // click the panel's button (and "Calibrar" for cal) so the screenshot shows that screen
+        const button = settings.selftestOpen === 'cal' ? 'wak' : settings.selftestOpen;
+        const extra = settings.selftestOpen === 'cal' ? "setTimeout(() => document.getElementById('calibrate')?.click(), 600);" : '';
+        setTimeout(() => {
+          wc.executeJavaScript(`document.querySelector('[data-p="${button}"]')?.click(); ${extra}`).catch(() => {});
+        }, 1200);
+      }
       setTimeout(async () => {
         try {
           const image = await wc.capturePage();

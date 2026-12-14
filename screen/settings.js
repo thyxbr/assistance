@@ -47,6 +47,8 @@ function loadSettings(env, readFile) {
     assistantName: (env.ASSISTENTE_ASSISTANT_NAME || '').trim() || 'Thyx',
     mock: env.ASSISTENTE_SCREEN_MOCK === '1' || Boolean(selftest),
     selftest,
+    // development only: which panel or scene the selftest opens before the screenshot (rot, wak, cal, ann)
+    selftestOpen: selftest && /^(rot|wak|cal|ann)$/.test(env.ASSISTENTE_SCREEN_SELFTEST_OPEN || '') ? env.ASSISTENTE_SCREEN_SELFTEST_OPEN : null,
     selftestDelayMs: Number.isFinite(delay) && delay >= 0 ? delay : 3000,
     // assistente-tela's process: when it is gone (its terminal was closed), the window closes too
     launcherPid: launcherPid > 0 ? launcherPid : null,

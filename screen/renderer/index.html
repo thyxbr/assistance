@@ -11,7 +11,7 @@
 <body>
 <main id="app">
 <canvas id="orb" aria-hidden="true"></canvas>
-<h1><span id="name">Assistente</span> <b id="st">conectando</b><span id="pj">Conversa geral</span></h1>
+<h1><button type="button" id="name" data-p="wak" aria-pressed="false" title="Nome de chamada">Thyx</button> <b id="st">conectando</b><span id="pj">Conversa geral</span></h1>
 <nav class="side l" aria-label="Consultas">
 <button type="button" data-p="pro" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5.5A1.5 1.5 0 014.5 4H9l2 3h8.5A1.5 1.5 0 0121 8.5v9a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 17.5z"/></svg>Projetos</button>
 <button type="button" data-p="mem" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 7l7-.8M7.2 9.2l3.6 6.6M16.8 8.2l-3.7 7.5"/></svg>Memórias</button>
@@ -25,6 +25,7 @@
 <button type="button" id="mic" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/><path id="cut" d="M4 4l16 16" hidden/></svg><span>Mudo</span></button>
 </nav>
 <div class="foot" id="foot">
+<button type="button" class="ann" id="ann" hidden><small id="ann-kind"></small><strong id="ann-title"></strong><span id="ann-text"></span></button>
 <p id="cap" aria-live="polite">Conectando ao assistente...</p>
 <p class="warn" id="warn" role="status" hidden></p>
 <p class="note" id="note" hidden>Modo simulado: voz e respostas de exemplo, sem servidor.</p>

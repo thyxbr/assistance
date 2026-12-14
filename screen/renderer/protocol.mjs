@@ -46,6 +46,7 @@ export function initialState() {
     calibration: null,
     announcement: null,
     waitingCount: 0,
+    serverVersion: 1, // from hello; a version 1 server does not know the wake name
   };
 }
 
@@ -157,6 +158,7 @@ export function reduce(state, event) {
     case 'hello': {
       const next = { ...s, connected: true, project: typeof event.project === 'string' ? event.project : null };
       if (typeof event.assistant === 'string' && event.assistant) next.assistant = event.assistant;
+      next.serverVersion = Number.isInteger(event.version) && event.version >= 1 ? Math.min(event.version, 99) : 1;
       return settle({ ...next, serverPhase: 'idle' });
     }
     case 'state': {

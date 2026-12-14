@@ -4,6 +4,7 @@
 import { parse } from './markdown.mjs';
 import { openCamera, captureFrame, takePhoto, stopStream } from './camera.mjs';
 import { routineRow, noticeRow, statusLine, limitNotice } from './routines.mjs';
+import { calibrationView, wakePanelInfo } from './wake.mjs';
 
 const ROUTINES_REFRESH_MS = 30000;
 const ACTION_LABELS = { pause: 'Pausar', resume: 'Retomar', cancel: 'Cancelar' };
@@ -83,6 +84,7 @@ export function createPanels({ app, dispatch, getState, transport, brainGet, bra
   function setView(next) {
     if (view === 'cam' && next !== 'cam') { stopStream(camStream); camStream = null; }
     if (view === 'rot' && next !== 'rot') { clearInterval(routinesTimer); routinesTimer = null; routinesLoaded = false; }
+    if (view === 'wak' && next !== 'wak') endCalibration();
     view = next;
     app.classList.toggle('open', Boolean(view));
     pane.setAttribute('aria-hidden', String(!view));
@@ -283,6 +285,57 @@ export function createPanels({ app, dispatch, getState, transport, brainGet, bra
     routinesLoaded = true;
   }
 
+  // ---- nome de chamada e calibração ----
+  /** Closing the panel (or leaving it) stops a calibration in progress and forgets a finished one. */
+  function endCalibration() {
+    const c = getState().calibration;
+    if (!c) return;
+    if (calibrationView(c).canCancel) transport.send({ type: 'calibrate', action: 'cancel' });
+    dispatch({ type: 'calibration-closed' });
+  }
+
+  function wakeView() {
+    const s = getState();
+    const info = wakePanelInfo(s.wake, { muted: s.muted, connected: s.connected, version: s.serverVersion });
+    const parts = [];
+    if (s.calibration) {
+      const v = calibrationView(s.calibration);
+      const acts = [];
+      if (v.canCancel) {
+        acts.push(el('button', { text: 'Cancelar', attrs: { type: 'button' }, on: { click: () => {
+          transport.send({ type: 'calibrate', action: 'cancel' });
+          dispatch({ type: 'calibration-closed' });
+        } } }));
+      }
+      if (v.done) acts.push(el('button', { class: 'main', text: 'Fechar', attrs: { type: 'button' }, on: { click: () => dispatch({ type: 'calibration-closed' }) } }));
+      parts.push(el('div', { class: 'card', attrs: { 'aria-live': 'polite' } },
+        el('h3', { class: 'calt', text: v.title }),
+        ...v.lines.map((line) => el('p', { text: line })),
+        el('progress', { attrs: { max: 1, value: v.progress, 'aria-label': 'Andamento da calibração' } }),
+        el('div', { class: 'acts' }, ...acts)));
+      show('Nome de chamada', ...parts);
+      return;
+    }
+    parts.push(el('p', { text: `Para me chamar, diga “${info.name}” e o pedido: “${info.name}, que horas são?”. Ou diga só o nome e, quando a esfera ficar verde, faça a pergunta.` }));
+    parts.push(el('p', { class: 'muted', text: 'A barra de espaço continua funcionando. O microfone só escuta aqui no computador; nada do que não começa com o meu nome é enviado ou guardado.' }));
+    parts.push(el('p', { text: info.status }));
+    for (const note of info.notes) parts.push(el('p', { class: 'flag', text: note }));
+    const toggle = el('button', { text: info.toggleLabel, attrs: { type: 'button' }, on: { click: () => transport.send({ type: 'wake', enabled: !getState().wake.enabled }) } });
+    toggle.disabled = !info.canToggle;
+    const calibrate = el('button', { class: 'main', text: 'Calibrar', attrs: { type: 'button', id: 'calibrate' }, on: { click: () => {
+      transport.send({ type: 'calibrate', action: 'start' });
+      dispatch({ type: 'calibration', status: 'listening', step: 1, total: 5 });
+    } } });
+    calibrate.disabled = !info.canCalibrate;
+    parts.push(el('div', { class: 'acts' }, toggle, calibrate));
+    parts.push(el('p', { class: 'muted', text: info.calibratedLine }));
+    if (info.learned.length) {
+      parts.push(el('h3', { text: 'Grafias que já aceito' }));
+      parts.push(el('p', { text: info.learned.join(', ') }));
+    }
+    show('Nome de chamada', ...parts);
+  }
+
   // ---- câmera ----
   async function cameraView() {
     const video = el('video', { class: 'vid', attrs: { autoplay: '', muted: '', playsinline: '', 'aria-label': 'Imagem da câmera' } });
@@ -322,6 +375,7 @@ export function createPanels({ app, dispatch, getState, transport, brainGet, bra
     else if (view === 'mem') memoriesView();
     else if (view === 'cam') cameraView();
     else if (view === 'rot') routinesView();
+    else if (view === 'wak') wakeView();
     else if (LATER[view]) show(LATER[view][0], el('p', { text: LATER[view][1] }));
   }
 
@@ -353,6 +407,9 @@ export function createPanels({ app, dispatch, getState, transport, brainGet, bra
       } else if (view === 'reply' && !next.panelOpen) {
         photo = null;
         setView(null);
+      } else if (view === 'wak' && (next.calibration !== prev.calibration || next.wake !== prev.wake || next.muted !== prev.muted
+        || next.connected !== prev.connected || next.serverVersion !== prev.serverVersion)) {
+        wakeView();
       } else if (view === 'rot' && (next.waitingCount !== prev.waitingCount || next.announcement !== prev.announcement)) {
         routinesView();
       } else if (view === 'reply' && (next.pending !== prev.pending || next.needsPhoto !== prev.needsPhoto)) {
