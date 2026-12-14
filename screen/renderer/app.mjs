@@ -6,7 +6,7 @@ import { createTransport } from './transport.mjs';
 import { initialState, reduce } from './protocol.mjs';
 import { createPtt } from './ptt.mjs';
 import { createPanels } from './panels.mjs';
-import { kindLabel } from './routines.mjs';
+import { kindLabel, noticeTitle } from './routines.mjs';
 
 const $ = (id) => document.getElementById(id);
 const api = window.assistente;
@@ -30,8 +30,9 @@ function renderAnnouncement() {
   card.hidden = !a;
   if (!a) return;
   $('ann-kind').textContent = a.missed ? `${kindLabel(a.kind)} perdido` : kindLabel(a.kind);
-  $('ann-title').textContent = a.title;
-  $('ann-title').hidden = !a.title;
+  const title = noticeTitle(a.kind, a.title);
+  $('ann-title').textContent = title;
+  $('ann-title').hidden = !title;
   $('ann-text').textContent = a.text;
   announcementTimer = setTimeout(() => dispatch({ type: 'announcement-closed' }), ANNOUNCEMENT_MS);
 }

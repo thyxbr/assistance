@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { kindLabel, whenLabel, routineRow, noticeRow, statusLine, limitNotice, usdLabel } from '../renderer/routines.mjs';
+import { kindLabel, whenLabel, routineRow, noticeRow, noticeTitle, statusLine, limitNotice, usdLabel } from '../renderer/routines.mjs';
 
 // Monday 2026-12-14, 18:00 local
 const NOW = new Date(2026, 11, 14, 18, 0, 0);
@@ -90,6 +90,16 @@ test('a waiting notice shows text, time and no flag', () => {
   assert.equal(n.text, 'Hora de treinar.');
   assert.equal(n.when, 'hoje às 17:30');
   assert.equal(n.flag, '');
+});
+
+test('a title that only repeats the kind is hidden', () => {
+  assert.equal(noticeRow({ ...NOTICE, title: 'Lembrete' }, NOW).title, '');
+  assert.equal(noticeRow({ ...NOTICE, title: ' lembrete ' }, NOW).title, '');
+  assert.equal(noticeTitle('reminder', 'Lembrete'), '');
+  assert.equal(noticeTitle('reminder', 'Beber água'), 'Beber água');
+  assert.equal(noticeTitle('system', 'Aviso'), '');
+  assert.equal(noticeTitle('watch', 'Lembrete'), 'Lembrete');
+  assert.equal(noticeTitle('task', 5), '');
 });
 
 test('a missed notice is flagged as perdido', () => {

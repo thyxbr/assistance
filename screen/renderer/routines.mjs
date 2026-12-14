@@ -63,13 +63,19 @@ export function routineRow(routine, now = new Date()) {
   };
 }
 
+/** A notice's title, or '' when it only repeats the kind ("Lembrete" for a reminder). */
+export function noticeTitle(kind, title) {
+  const t = text(title, 200);
+  return t.trim().toLowerCase() === kindLabel(kind).toLowerCase() ? '' : t;
+}
+
 /** One waiting notice as a row: {id, kindLabel, title, text, when, flag, status}. flag is "perdido" for missed ones. */
 export function noticeRow(notice, now = new Date()) {
   const n = isObj(notice) ? notice : {};
   return {
     id: Number.isInteger(n.id) ? n.id : null,
     kindLabel: kindLabel(n.kind),
-    title: text(n.title, 200),
+    title: noticeTitle(n.kind, n.title),
     text: text(n.text),
     when: whenLabel(n.due_at, now),
     flag: n.missed === true ? 'perdido' : '',
