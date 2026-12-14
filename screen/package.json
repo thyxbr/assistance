@@ -1,0 +1,14 @@
+{
+  "name": "assistente-tela",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Tela do assistente: esfera, legenda e painel lateral (Electron).",
+  "main": "main.js",
+  "scripts": {
+    "test": "node --test test"
+  },
+  "devDependencies": {
+    "electron": "45.7.0"
+  },
+  "comment": "Não rode npm install aqui (a pasta está no OneDrive). O Electron é instalado por scripts/install-screen.ps1 em %LOCALAPPDATA%\\Assistente\\electron."
+}
