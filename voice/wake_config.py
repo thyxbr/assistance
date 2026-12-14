@@ -24,6 +24,7 @@ FILE_NAME = "wake.json"
 VERSION = 1
 DEFAULT_NAME = "Thyx"
 DEFAULT_FOLLOW_UP_SECS = 6.0
+DEFAULT_CONVERSATION_SECS = 10.0  # after an answer, how long it keeps listening without the name
 OFF_VALUES = {"off", "0", "false", "no", "nao", "não", "desligado"}
 MIN_LEARNED_COUNT = 2
 MIN_LEARNED_LENGTH = 3
@@ -41,6 +42,7 @@ class WakeSettings:
     pre_roll_secs: float = 1.2
     head_secs: float = 2.0
     follow_up_secs: float = DEFAULT_FOLLOW_UP_SECS
+    conversation_secs: float = DEFAULT_CONVERSATION_SECS
     max_question_secs: float = 30.0
     resume_delay_secs: float = 0.5
     vad_confidence: float = 0.7
@@ -112,6 +114,13 @@ def _float(value: str | None, default: float) -> float:
     return number if number > 0 else default
 
 
+def _conversation_secs(value: str | None) -> float:
+    """Seconds of silence that end a conversation; "0" or "off" turns conversations off."""
+    if value is not None and value.strip().lower() in OFF_VALUES | {"0"}:
+        return 0.0
+    return _float(value, DEFAULT_CONVERSATION_SECS)
+
+
 def load_wake_settings(data_dir: Path, assistant_name: str, env: Mapping[str, str] = os.environ) -> WakeSettings:
     data = _read(data_dir)
     name = (assistant_name or "").strip() or DEFAULT_NAME
@@ -127,6 +136,7 @@ def load_wake_settings(data_dir: Path, assistant_name: str, env: Mapping[str, st
         calibrated_at=data.get("calibrated_at"),
         prompt=whisper_prompt(name),
         follow_up_secs=_float(env.get("ASSISTENTE_WAKE_FOLLOW_UP_SECS"), DEFAULT_FOLLOW_UP_SECS),
+        conversation_secs=_conversation_secs(env.get("ASSISTENTE_WAKE_CONVERSATION_SECS")),
     )
 
 

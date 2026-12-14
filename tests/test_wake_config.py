@@ -89,3 +89,10 @@ def test_importing_does_not_import_pipecat():
     code = "import sys, voice.wake_config; print('pipecat' in sys.modules)"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "False"
+
+
+def test_conversation_window_defaults_to_ten_seconds_and_can_be_turned_off(tmp_path):
+    assert load_wake_settings(tmp_path, "Thyx", env={}).conversation_secs == 10.0
+    assert load_wake_settings(tmp_path, "Thyx", env={"ASSISTENTE_WAKE_CONVERSATION_SECS": "15"}).conversation_secs == 15.0
+    assert load_wake_settings(tmp_path, "Thyx", env={"ASSISTENTE_WAKE_CONVERSATION_SECS": "0"}).conversation_secs == 0.0
+    assert load_wake_settings(tmp_path, "Thyx", env={"ASSISTENTE_WAKE_CONVERSATION_SECS": "off"}).conversation_secs == 0.0

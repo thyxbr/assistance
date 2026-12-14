@@ -176,7 +176,7 @@ test('idle with the name on shows sleeping and the caption names the assistant',
   assert.equal(s.phase, 'sleeping');
   assert.equal(s.caption, SLEEP_CAPTION);
   assert.equal(CAPTIONS.sleeping('Thyx'), SLEEP_CAPTION);
-  assert.deepEqual(s.wake, { enabled: true, state: 'waiting', name: 'Thyx', calibrated: false, learned: [] });
+  assert.deepEqual(s.wake, { enabled: true, state: 'waiting', name: 'Thyx', calibrated: false, conversation: false, learned: [] });
 });
 
 test('hearing does not change the caption', () => {
@@ -185,6 +185,19 @@ test('hearing does not change the caption', () => {
   assert.equal(b.phase, 'hearing');
   assert.equal(b.caption, a.caption);
   assert.equal(reduce(b, WAKE).phase, 'sleeping');
+});
+
+test('in a conversation the caption says to go on or say encerrar', () => {
+  let s = reduce(connected(), WAKE);
+  s = reduce(s, { type: 'state', state: 'listening' });
+  s = reduce(s, { ...WAKE, state: 'hearing', conversation: true });
+  assert.equal(s.phase, 'listening');
+  assert.equal(s.caption, CAPTIONS.conversation);
+  assert.match(CAPTIONS.conversation, /encerrar/);
+  s = reduce(s, { type: 'state', state: 'idle' });
+  s = reduce(s, { ...WAKE, conversation: false });
+  assert.equal(s.phase, 'sleeping');
+  assert.equal(s.caption, SLEEP_CAPTION);
 });
 
 test('wake off is the plain idle of stage 2', () => {

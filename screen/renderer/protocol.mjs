@@ -11,6 +11,7 @@ export const CAPTIONS = {
   idle: 'Segure a barra de espaço para falar.',
   sleeping: (name) => `Diga “${name || 'Thyx'}” para me chamar, ou segure a barra de espaço.`,
   listening: 'Estou ouvindo.',
+  conversation: 'Pode continuar falando. Diga “encerrar” para terminar.',
   thinking: 'Um instante.',
   muted: 'Microfone desligado.',
 };
@@ -51,7 +52,7 @@ export function initialState() {
 }
 
 function offWake() {
-  return { enabled: false, state: 'off', name: '', calibrated: false, learned: [] };
+  return { enabled: false, state: 'off', name: '', calibrated: false, conversation: false, learned: [] };
 }
 
 const str = (v) => (typeof v === 'string' ? v : v === null || v === undefined ? '' : String(v));
@@ -81,6 +82,7 @@ function cleanWake(m, previous) {
     state: m.state,
     name: str(m.name).slice(0, 40),
     calibrated: m.calibrated === true,
+    conversation: m.conversation === true,
     learned: previous.learned,
   };
 }
@@ -131,6 +133,7 @@ function visiblePhase(s) {
 function captionFor(phase, s) {
   if (phase === 'thinking') return s.transcript ? `“${s.transcript}”` : CAPTIONS.thinking;
   if (phase === 'speaking') return s.replyText;
+  if (phase === 'listening' && s.wake.conversation) return CAPTIONS.conversation;
   if (phase === 'sleeping' || phase === 'hearing') return CAPTIONS.sleeping(s.wake.name || s.assistant);
   return CAPTIONS[phase] ?? '';
 }

@@ -43,7 +43,7 @@ from pipecat.utils.time import time_now_iso8601
 
 from voice.ptt import Session, SessionProcessor
 from voice.stt import clean_transcript
-from voice.wake import decide, match_wake, strip_name
+from voice.wake import decide, is_end_phrase, match_wake, strip_name
 from voice.wake_config import OFF_VALUES, WakeSettings, learn_variants, save_calibration, save_enabled
 
 Transcribe = Callable[[bytes, "str | None"], Awaitable[str]]
@@ -78,7 +78,7 @@ WAITING = "waiting"      # no speech: only the pre-roll buffer and the detector 
 HEARING = "hearing"      # a segment is open; its head is not checked yet
 CHECKING = "checking"    # the head is being transcribed
 DROPPING = "dropping"    # not the name: wait for the segment to end, without transcribing
-AWAKE = "awake"          # the name alone: waiting a few seconds for the question to start
+AWAKE = "awake"          # the name alone, or a conversation: waiting for the next question to start
 QUESTION = "question"    # the question segment is being recorded
 ANSWERING = "answering"  # the question is being transcribed
 
@@ -136,6 +136,8 @@ class WakeListener(SessionProcessor):
         self._segment: _Segment | None = None
         self._follower: _Segment | None = None  # speech that started while the head was checked
         self._awake_samples = 0
+        self._window_secs = 0.0  # how long AWAKE waits for speech
+        self._conversing = False  # a question came by name: keep listening without it after the answer
         self._generation = 0
         self._owns_phase = False  # the "listening" phase was set by this listener
         self._key_open = False  # push-to-talk segment open
@@ -220,6 +222,7 @@ class WakeListener(SessionProcessor):
     async def _set_muted(self, muted: bool) -> None:
         self._muted = muted
         if muted:
+            self._conversing = False
             await self._calibration_end("cancelled")
             await self._drop_everything(release_phase=True)
         await self._publish()
@@ -233,6 +236,7 @@ class WakeListener(SessionProcessor):
         forced_off = (os.environ.get("ASSISTENTE_WAKE") or "").strip().lower() in OFF_VALUES
         self._settings = replace(self._settings, enabled=enabled and not forced_off)
         if not self._settings.enabled:
+            self._conversing = False
             await self._drop_everything(release_phase=True)
         await self._publish()
 
@@ -240,6 +244,7 @@ class WakeListener(SessionProcessor):
         """Push-to-talk wins: whatever the listener was doing is dropped."""
         self._key_open = down
         if down:
+            self._conversing = False
             await self._calibration_end("cancelled")
             self._owns_phase = False  # the gate owns "listening" now
             await self._drop_everything(release_phase=False)
@@ -287,6 +292,8 @@ class WakeListener(SessionProcessor):
             return
         if not self._may_listen():  # something changed while the detector ran
             return
+        if self._conversing and self._mode == WAITING:
+            await self._open_window(self._settings.conversation_secs)
         speaking = state in (VADState.SPEAKING, VADState.STOPPING)
         started = speaking and not self._vad_speaking
         ended = self._vad_speaking and not speaking
@@ -343,8 +350,9 @@ class WakeListener(SessionProcessor):
             if started:
                 self._segment = self._open_segment()
                 self._mode = QUESTION
-            elif self._awake_samples >= _samples(s.follow_up_secs):
+            elif self._awake_samples >= _samples(self._window_secs):
                 self._mode = WAITING
+                self._conversing = False
                 await self._release_phase()
                 await self._publish()
         elif mode == QUESTION:
@@ -403,7 +411,7 @@ class WakeListener(SessionProcessor):
             return
         logger.info("Nome reconhecido")
         if whole and match.rest:
-            await self._deliver(match.rest)
+            await self._hand_over(match.rest)
         elif whole:
             await self._awake()
         else:
@@ -441,15 +449,46 @@ class WakeListener(SessionProcessor):
         else:
             self._segment = None
             self._awake_samples = 0
+            self._window_secs = self._settings.follow_up_secs
             self._mode = AWAKE
+        await self._publish()
+
+    async def _open_window(self, seconds: float) -> None:
+        """After an answer: listen for the next question without the name, for a while."""
+        await self._take_phase()
+        self._segment = self._follower = None
+        self._awake_samples = 0
+        self._window_secs = seconds
+        self._mode = AWAKE
         await self._publish()
 
     async def _answer(self, audio: bytes, generation: int) -> None:
         s = self._settings
-        text = await self._call_whisper(pcm_to_wav(audio), s.prompt)
+        # In a conversation the name is not expected, and the hint would turn noise into "Oi, Thyx."
+        text = await self._call_whisper(pcm_to_wav(audio), None if self._conversing else s.prompt)
         if generation != self._generation or self._mode != ANSWERING:
             return
-        await self._deliver(strip_name(text or "", s.variants))
+        question = strip_name(text or "", s.variants)
+        if self._conversing and not question.strip():
+            # Noise or a cough: nothing to send; the window goes on where it was.
+            self._segment = None
+            self._mode = AWAKE
+            await self._publish()
+            return
+        await self._hand_over(question)
+
+    async def _hand_over(self, text: str) -> None:
+        """Send the question, or end the conversation quietly when it only says goodbye."""
+        if is_end_phrase(text):
+            logger.info("Conversa encerrada")
+            self._conversing = False
+            self._generation += 1
+            self._mode = WAITING
+            self._segment = self._follower = None
+            await self._release_phase()
+            await self._publish()
+            return
+        await self._deliver(text)
 
     async def _deliver(self, text: str) -> None:
         """Hand the question to the bridge, as the push-to-talk path does."""
@@ -457,6 +496,7 @@ class WakeListener(SessionProcessor):
         self._mode = WAITING
         self._segment = self._follower = None
         self._owns_phase = False
+        self._conversing = self._settings.conversation_secs > 0
         await self.set_phase("thinking")
         await self.push_frame(TranscriptionFrame(text, "", time_now_iso8601()))
         await self._publish()
@@ -466,6 +506,7 @@ class WakeListener(SessionProcessor):
         if self._failures < self.MAX_FAILURES or self._whisper_down:
             return
         self._whisper_down = True
+        self._conversing = False
         await self._drop_everything(release_phase=True)
         await self.notice(WHISPER_DOWN_NOTICE, "warning")
         await self._publish()
@@ -663,6 +704,7 @@ class WakeListener(SessionProcessor):
             "state": "hearing" if state == "awake" else state if state != "calibrating" else "off",
             "name": self._settings.name,
             "calibrated": self._settings.calibrated,
+            "conversation": self._conversing and self._mode in (AWAKE, QUESTION, ANSWERING),
         }
 
     async def _publish(self, force: bool = False) -> None:

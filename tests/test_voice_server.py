@@ -247,7 +247,8 @@ def test_greeting_says_hello_version_2_then_the_wake_state(settings):
     assert {"type": "waiting", "count": 1} in msgs(down)
     assert msgs(down)[0]["version"] == 2 and msgs(down)[0]["assistant"] == "Thyx"
     [wake] = [m for m in msgs(down) if m["type"] == "wake"]
-    assert wake == {"type": "wake", "enabled": True, "state": "waiting", "name": "Thyx", "calibrated": False}
+    assert wake == {"type": "wake", "enabled": True, "state": "waiting", "name": "Thyx", "calibrated": False,
+                    "conversation": False}
 
 
 def wake_app(settings, brain):

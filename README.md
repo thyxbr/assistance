@@ -178,6 +178,13 @@ Diga **"Thyx"** no começo da frase, sem tocar em nada:
 
 O nome só vale **na primeira palavra**. "Eu falei com o Thyx ontem" não acorda o assistente.
 
+**Conversa contínua.** Depois de responder, ele continua ouvindo **sem precisar do nome** por 10 segundos: a esfera fica verde e aparece "Pode continuar falando. Diga “encerrar” para terminar.". Cada resposta abre mais 10 segundos. A conversa termina:
+
+- depois de **10 segundos em silêncio**; ou
+- quando você diz só **"encerrar"**, **"pode encerrar"**, **"tchau"**, **"valeu"**, **"obrigado"**, **"é só isso"** ou **"pode parar"**. Ele não manda isso para o Claude e volta a dormir em silêncio.
+
+Depois disso, é preciso dizer "Thyx" de novo. Durante esses 10 segundos, tudo o que for dito perto do microfone vai para o Claude, mesmo sem o nome. Mudo, a barra de espaço e desligar o nome também encerram a conversa.
+
 O que a esfera mostra:
 
 | No topo | Esfera | O que significa |
@@ -457,6 +464,7 @@ Todas são opcionais e funcionam como variáveis de ambiente:
 | `ASSISTENTE_WAKE` | ligado (o que estiver no painel) | `off` desliga a chamada pelo nome, não importa o painel |
 | `ASSISTENTE_WAKE_VARIANTS` | vazio | Grafias extras do nome, separadas por vírgula (por exemplo `tiquis,tikis`) |
 | `ASSISTENTE_WAKE_FOLLOW_UP_SECS` | `6` | Segundos para começar a pergunta depois de dizer só o nome |
+| `ASSISTENTE_WAKE_CONVERSATION_SECS` | `10` | Segundos de silêncio que encerram a conversa contínua (`0` desliga a conversa) |
 | `ASSISTENTE_QUIET_HOURS` | `22:00-07:00` | Horário de silêncio dos avisos; `off` desliga. O que você pedir por voz vale mais |
 | `ASSISTENTE_ROUTINES_DAILY_LIMIT_USD` | `1.0` | Limite diário de gasto das tarefas e vigias |
 | `ASSISTENTE_MONTHLY_LIMIT_USD` | `90` | Limite de gasto por mês, em dólares |

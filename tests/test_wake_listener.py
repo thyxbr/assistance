@@ -221,7 +221,8 @@ def test_disabling_the_name_is_saved_and_stops_listening(tmp_path):
     assert stt.calls == 0 and wake_states(down)[-1] == "off"
     assert json.loads((tmp_path / "wake.json").read_text(encoding="utf-8"))["enabled"] is False
     wake = [m for m in msgs(down) if m["type"] == "wake"][-1]
-    assert wake == {"type": "wake", "enabled": False, "state": "off", "name": "Thyx", "calibrated": False}
+    assert wake == {"type": "wake", "enabled": False, "state": "off", "name": "Thyx", "calibrated": False,
+                    "conversation": False}
 
 
 def test_announce_sends_the_current_wake_state():
@@ -233,7 +234,8 @@ def test_announce_sends_the_current_wake_state():
 
     down = run_listener([CallFrame(announce)], stt, listener=listener)
     assert [m for m in msgs(down) if m["type"] == "wake"] == [
-        {"type": "wake", "enabled": True, "state": "waiting", "name": "Thyx", "calibrated": False}
+        {"type": "wake", "enabled": True, "state": "waiting", "name": "Thyx", "calibrated": False,
+         "conversation": False}
     ]
     assert listener.state == "waiting" and not listener.muted
 
@@ -354,3 +356,85 @@ def test_wake_state_is_off_while_calibrating(tmp_path):
 def _loaded(data_dir):
     s = load_wake_settings(data_dir, "Thyx", env={})
     return {"variants": s.variants, "learned": s.learned, "calibrated_at": s.calibrated_at}
+
+
+# -- conversation: after an answer, keep listening without the name ----------------------
+
+def _answered(listener):
+    """Frames for 'the assistant thought, spoke and went back to idle'."""
+    async def back_to_idle():
+        listener.session.phase = "idle"
+
+    return silence(0.3) + [wait(0.05), CallFrame(back_to_idle)]
+
+
+def test_conversation_continues_without_the_name():
+    stt = FakeTranscriber(["Thyx, que horas são?", "Tix, que horas são?", "E amanhã?"])
+    listener = make_listener(stt)
+    frames = speech(1.8) + silence(1.0) + _answered(listener) + silence(0.7) + speech(1.2) + silence(1.0)
+    down = run_listener(frames, stt, listener=listener)
+    assert transcriptions(down) == ["que horas são?", "E amanhã?"]
+    assert states(down) == ["thinking", "listening", "thinking"]
+    assert stt.prompts == [PROMPT, None, None]   # no hint once in a conversation
+
+
+def test_conversation_ends_after_the_silence_window():
+    stt = FakeTranscriber(["Thyx, que horas são?", "Tix, que horas são?", "E amanhã?"])
+    listener = make_listener(stt, conversation_secs=1.0)
+    frames = speech(1.8) + silence(1.0) + _answered(listener) + silence(2.0) + speech(1.2) + silence(1.0)
+    down = run_listener(frames, stt, listener=listener)
+    assert transcriptions(down) == ["que horas são?"]   # back to needing the name
+    assert states(down) == ["thinking", "listening", "idle"]
+    assert wake_states(down)[-1] == "waiting"
+
+
+def test_saying_to_stop_ends_the_conversation_quietly():
+    stt = FakeTranscriber(["Thyx, que horas são?", "Tix, que horas são?", "Pode encerrar.", "E amanhã?"])
+    listener = make_listener(stt)
+    frames = speech(1.8) + silence(1.0) + _answered(listener) + silence(0.7) + speech(1.0) + silence(1.0)
+    frames += speech(1.2) + silence(1.0)
+    down = run_listener(frames, stt, listener=listener)
+    assert transcriptions(down) == ["que horas são?"]
+    assert states(down) == ["thinking", "listening", "idle"] and notices(down) == []
+    assert "encerrar" not in json.dumps(msgs(down), ensure_ascii=False).lower()
+
+
+def test_noise_in_a_conversation_is_not_sent_and_the_window_stays_open():
+    stt = FakeTranscriber(["Thyx, que horas são?", "Tix, que horas são?", "", "E amanhã?"])
+    listener = make_listener(stt)
+    frames = speech(1.8) + silence(1.0) + _answered(listener) + silence(0.7) + speech(0.5) + silence(1.0)
+    frames += speech(1.2) + silence(1.0)
+    down = run_listener(frames, stt, listener=listener)
+    assert transcriptions(down) == ["que horas são?", "E amanhã?"]
+
+
+def test_name_with_a_stop_phrase_is_not_sent():
+    stt = FakeTranscriber(["Thyx, pode encerrar.", "Tix, pode encerrar."])
+    down = run_listener(speech(1.8) + silence(1.0), stt)
+    assert transcriptions(down) == [] and states(down) == []
+
+
+def test_push_to_talk_does_not_start_a_conversation():
+    stt = FakeTranscriber(["Thyx, que horas são?", "Tix, que horas são?", "E amanhã?"])
+    listener = make_listener(stt)
+    frames = speech(1.8) + silence(1.0) + [VADUserStartedSpeakingFrame(), VADUserStoppedSpeakingFrame()]
+    frames += _answered(listener) + silence(0.7) + speech(1.2) + silence(1.0)
+    down = run_listener(frames, stt, listener=listener)
+    assert transcriptions(down) == ["que horas são?"]
+
+
+def test_wake_message_says_when_a_conversation_is_open():
+    stt = FakeTranscriber(["Thyx, que horas são?", "Tix, que horas são?"])
+    listener = make_listener(stt)
+    frames = speech(1.8) + silence(1.0) + _answered(listener) + silence(0.7)
+    down = run_listener(frames, stt, listener=listener)
+    last = [m for m in msgs(down) if m["type"] == "wake"][-1]
+    assert last["conversation"] is True and last["state"] == "hearing"
+
+
+def test_conversation_can_be_turned_off():
+    stt = FakeTranscriber(["Thyx, que horas são?", "Tix, que horas são?", "E amanhã?"])
+    listener = make_listener(stt, conversation_secs=0.0)
+    frames = speech(1.8) + silence(1.0) + _answered(listener) + silence(0.7) + speech(1.2) + silence(1.0)
+    down = run_listener(frames, stt, listener=listener)
+    assert transcriptions(down) == ["que horas são?"] and states(down) == ["thinking"]

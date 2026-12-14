@@ -81,3 +81,25 @@ def test_constants_follow_the_contract():
     assert "thyx" in BUILTIN_VARIANTS and "chique" not in BUILTIN_VARIANTS and "cheats" not in BUILTIN_VARIANTS
     assert {"oi", "ola", "bom", "noite"} <= GREETINGS
     assert {"tia", "fix", "pix", "tique"} <= DENY_LEARNED
+
+
+import pytest as _pytest
+
+from voice.wake import is_end_phrase
+
+
+@_pytest.mark.parametrize("text", [
+    "Encerrar.", "pode encerrar", "Encerra a conversa.", "Tchau!", "Tchau, obrigado.", "Obrigado.",
+    "Ok, obrigado!", "Valeu.", "É só isso.", "Era só isso, obrigada.", "Pode parar.", "Chega.",
+    "Até mais.", "Pode dormir.", "Beleza, valeu.",
+])
+def test_stop_phrases(text):
+    assert is_end_phrase(text)
+
+
+@_pytest.mark.parametrize("text", [
+    "", "Obrigado, e quanto é dois mais dois?", "Para onde eu vou amanhã?", "Encerrar o projeto Casa",
+    "Tchau é como se fala adeus?", "Que horas são?", "Chega de chuva amanhã?",
+])
+def test_not_stop_phrases(text):
+    assert not is_end_phrase(text)

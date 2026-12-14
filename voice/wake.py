@@ -118,3 +118,30 @@ def variants_for(name: str, learned: Iterable[str] = (), extra: Iterable[str] = 
         if word:
             found.add(word)
     return frozenset(found)
+
+
+# -- ending a conversation ------------------------------------------------------------------
+
+_END_FILLERS = frozenset({"ok", "okay", "ta", "beleza", "entao", "bom", "certo", "pronto", "tudo", "bem", "e", "era"})
+_END_THANKS = frozenset({"obrigado", "obrigada", "valeu", "brigado", "brigada"})
+_END_PHRASES = frozenset({
+    "encerrar", "encerra", "encerre", "pode encerrar", "encerrar conversa", "encerra conversa",
+    "encerrar a conversa", "encerra a conversa", "pode encerrar a conversa", "fim", "fim da conversa",
+    "tchau", "tchau tchau", "ate mais", "ate logo", "ate depois",
+    "so isso", "e so isso", "era so isso", "por enquanto e so", "por hoje e so",
+    "pode parar", "para", "chega", "pode dormir", "vai dormir", "dormir",
+})
+
+
+def is_end_phrase(text: str) -> bool:
+    """True when the whole sentence only asks to end the conversation ("pode encerrar",
+    "tchau, obrigado", "valeu"). A sentence that goes on to ask something is not one."""
+    words = tokens(text)
+    while words and words[-1] in _END_THANKS:
+        words.pop()
+    thanked = len(words) < len(tokens(text))
+    while words and words[0] in _END_FILLERS and " ".join(words) not in _END_PHRASES:
+        words.pop(0)
+    if not words:
+        return thanked
+    return " ".join(words) in _END_PHRASES
