@@ -48,6 +48,11 @@ class Part:
     stop_with: str = "break"  # "break": Ctrl+Break; "close": ask the window to close; "kill"
     log_name: str | None = None
     reuse_check: Callable[[str], str | None] | None = None  # for a part already running: problem or None
+    label: str = ""  # name shown to the user, in Portuguese (name stays for logs and tests)
+
+    @property
+    def shown(self) -> str:
+        return self.label or self.name
 
 
 def _kill_tree(pid: int, force: bool = True) -> None:
@@ -146,9 +151,9 @@ class Launcher:
                     if problem:
                         raise LauncherError(problem)
                     self.reused.append(part.name)
-                    self.say(f"- {part.name}: já estava ligado.")
+                    self.say(f"- {part.shown}: já estava ligado.")
                     continue
-                self.say(f"- {part.name}: ligando...")
+                self.say(f"- {part.shown}: ligando...")
                 child = self._spawn(part)
                 self.children[part.name] = child
                 self._wait_ready(child)
@@ -206,7 +211,7 @@ class Launcher:
             if deadline is not None and time.monotonic() >= deadline:
                 return False
             time.sleep(POLL)
-        closed = [child.name for child in self.children.values() if not child.alive]
+        closed = [child.part.shown for child in self.children.values() if not child.alive]
         self.say(f"Fechou: {', '.join(closed)}. Encerrando o resto...")
         self.stop()
         return True
@@ -258,18 +263,19 @@ def build_parts(settings: VoiceSettings, *, window: bool = True, mock: bool = Fa
         env=screen_env(settings, mock=mock),
         stop_with="close",
         log_name="electron.log",
+        label="janela",
     )
     if mock:
         return [screen]
     whisper = WhisperServer(settings.whisper_exe, settings.whisper_model, port=settings.whisper_port)
     parts = [
         Part("brain", [sys.executable, "-m", "brain.api"], health_url=settings.brain_url + "/health",
-             timeout=60, failure="O cérebro não ligou.", reuse_check=brain_reuse_check),
+             timeout=60, failure="O cérebro não ligou.", reuse_check=brain_reuse_check, label="cérebro"),
         Part("whisper", whisper.command(), health_url=settings.whisper_url + "/health", timeout=120,
              failure="O whisper-server não ligou.", stop_with="kill",
-             after_ready=lambda: _warm_up_whisper(settings.whisper_url)),
+             after_ready=lambda: _warm_up_whisper(settings.whisper_url), label="Whisper"),
         Part("voice", [sys.executable, "-m", "voice.server"], health_url=settings.voice_url + "/health",
-             timeout=90, failure="O servidor de voz não ligou."),
+             timeout=90, failure="O servidor de voz não ligou.", label="servidor de voz"),
     ]
     if window:
         parts.append(screen)

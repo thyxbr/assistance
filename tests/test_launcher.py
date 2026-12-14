@@ -230,3 +230,25 @@ def test_window_knows_the_launcher_pid(tmp_path):
     screen = build_parts(settings_in(tmp_path), window=True)[-1]
     assert screen.env["ASSISTENTE_LAUNCHER_PID"] == str(os.getpid())
     assert build_parts(settings_in(tmp_path), mock=True)[0].env["ASSISTENTE_LAUNCHER_PID"] == str(os.getpid())
+
+
+def test_messages_use_portuguese_labels(tmp_path, ports):
+    said = []
+    window = dataclasses.replace(window_part(), label="janela")
+    brain = dataclasses.replace(server_part("brain", ports["brain"]), label="cérebro")
+    launcher = Launcher([brain, window], logs_dir=tmp_path / "logs", grace=1.0, say=said.append)
+    try:
+        launcher.start()
+        launcher.children["screen"].terminate()
+        assert launcher.wait(timeout=10)
+    finally:
+        launcher.stop()
+    assert "- cérebro: ligando..." in said and "- janela: ligando..." in said
+    assert any(line.startswith("Fechou: janela.") for line in said)
+    assert not any("brain" in line or "screen" in line for line in said)
+    assert (launcher.logs_dir / "brain.log").exists()  # logs keep the internal name
+
+
+def test_real_parts_have_portuguese_labels(tmp_path):
+    parts = build_parts(settings_in(tmp_path), window=True)
+    assert [p.label for p in parts] == ["cérebro", "Whisper", "servidor de voz", "janela"]
