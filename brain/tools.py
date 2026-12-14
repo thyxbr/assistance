@@ -169,6 +169,7 @@ class PendingAction:
     action: str
     args: dict
     description: str
+    conversation_id: int | None = None
 
 
 @dataclass
@@ -209,7 +210,9 @@ def _project_by_name(ctx: ToolContext, name: str):
 
 
 def _ask(ctx: ToolContext, action: str, args: dict, description: str) -> str:
-    ctx.pending = PendingAction(id=uuid.uuid4().hex, action=action, args=args, description=description)
+    ctx.pending = PendingAction(
+        id=uuid.uuid4().hex, action=action, args=args, description=description, conversation_id=ctx.conversation_id
+    )
     return "Pedido de confirmação mostrado ao usuário. Nada foi feito ainda; espere a resposta dele."
 
 

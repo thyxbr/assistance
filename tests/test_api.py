@@ -46,6 +46,24 @@ def test_forget_lists_and_deletes_only_chosen(client, auth, db, engine):
     assert client.post(f"/pending/{p['id']}", json={"accept": True}, headers=auth).status_code == 404
 
 
+def _history_text(engine):
+    """Everything sent to Claude on the last call, as text."""
+    parts = []
+    for message in engine.llm.params[-1]["messages"]:
+        content = message["content"]
+        parts.append(content if isinstance(content, str) else " ".join(b.get("text", "") for b in content))
+    return "\n".join(parts)
+
+
+@pytest.mark.parametrize("accept, expected", [(True, "confirmou"), (False, "recusou")])
+def test_confirmation_result_reaches_the_conversation(client, auth, engine, accept, expected):
+    script(engine, tool("create_project", name="Eletrônica"), "Confirma?")
+    p = client.post("/conversations/1/messages", data={"text": "cria o projeto Eletrônica"}, headers=auth).json()["pending"]
+    client.post(f"/pending/{p['id']}", json={"accept": accept}, headers=auth)
+    client.post("/conversations/1/messages", data={"text": "e agora?"}, headers=auth)
+    assert expected in _history_text(engine) and "Criar o projeto Eletrônica" in _history_text(engine)
+
+
 def test_rejects_non_jpeg(client, auth):
     r = client.post("/conversations/1/messages", data={"text": "olha"}, files={"image": b"<html>"}, headers=auth)
     assert r.status_code == 415

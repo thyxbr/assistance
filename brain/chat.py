@@ -171,6 +171,24 @@ class ChatEngine:
             return None
         return entry[0]
 
+    def record_answer(self, action: PendingAction, outcome: str) -> None:
+        """Tell Claude what happened to a confirmation: the note joins its last reply in the history,
+        so the next message knows. outcome: "done", "declined" or an error text."""
+        if action.conversation_id is None:
+            return
+        if outcome == "done":
+            note = f"[O usuário confirmou e foi feito: {action.description}]"
+        elif outcome == "declined":
+            note = f"[O usuário recusou, nada foi alterado: {action.description}]"
+        else:
+            note = f"[O usuário confirmou, mas não deu certo ({outcome}): {action.description}]"
+        with self.db:
+            self.db.execute(
+                "update messages set text = text || ? where id = "
+                "(select max(id) from messages where conversation_id = ? and role = 'assistant')",
+                ("\n\n" + note, action.conversation_id),
+            )
+
     # Context
 
     def _system(self, card: str, summary: str | None) -> list[dict]:

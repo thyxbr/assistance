@@ -129,11 +129,14 @@ def create_app(config: Config, db: sqlite3.Connection, llm, embedder, token: str
             if action is None:
                 raise HTTPException(status_code=404, detail="Pedido não encontrado ou expirado.")
             if not answer.accept:
+                engine.record_answer(action, "declined")
                 return {"done": False}
             try:
                 apply_pending(db, action)
             except ValueError as error:
+                engine.record_answer(action, str(error))
                 raise HTTPException(status_code=409, detail=str(error)) from error
+            engine.record_answer(action, "done")
             return {"done": True}
 
     @app.get("/projects", dependencies=auth)
