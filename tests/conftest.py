@@ -40,3 +40,31 @@ def seeded(db, fake):
     add_fact(db, "Treinou a palavra ship no restaurante", english)
     backfill(db, fake)
     return SimpleNamespace(electronics=electronics, english=english)
+
+
+@pytest.fixture
+def llm():
+    from fakes import JsonLLM
+
+    return JsonLLM()
+
+
+@pytest.fixture
+def fake_keyring(monkeypatch):
+    """An in-memory stand-in for the keyring module. The real credential is never touched."""
+    import sys
+
+    store = {}
+    module = SimpleNamespace(
+        saved=set(),
+        get_password=lambda service, user: store.get((service, user)),
+    )
+
+    def set_password(service, user, value):
+        store[(service, user)] = value
+        module.saved.add((service, user))
+
+    module.set_password = set_password
+    monkeypatch.setitem(sys.modules, "keyring", module)
+    monkeypatch.delenv("ASSISTENTE_BACKUP_KEY", raising=False)
+    return module

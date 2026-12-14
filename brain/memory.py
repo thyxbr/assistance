@@ -111,11 +111,23 @@ def supersede_fact(db: sqlite3.Connection, old_id: int, new_id: int, *, commit: 
         db.commit()
 
 
+def _with_merged_repeats(db: sqlite3.Connection, fact_ids: list[int]) -> list[int]:
+    """The facts plus every fact merged into them, directly or through a chain of merges."""
+    marks = ",".join("?" * len(fact_ids))
+    rows = db.execute(
+        f"with recursive chain(id) as (select id from facts where id in ({marks}) "
+        "union select f.id from facts f join chain c on f.merged_into = c.id) select id from chain",
+        fact_ids,
+    )
+    return [r[0] for r in rows]
+
+
 def forget_facts(db: sqlite3.Connection, fact_ids: list[int]) -> None:
     """Really erase the facts, the turns they came from, those turns' photos and the
     summaries of the affected conversations. Other facts of the same turn stay, unlinked."""
     if not fact_ids:
         return
+    fact_ids = _with_merged_repeats(db, fact_ids)
     marks = ",".join("?" * len(fact_ids))
     turns = [
         r[0]

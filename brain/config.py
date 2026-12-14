@@ -24,6 +24,8 @@ class Config:
     monthly_limit_usd: float = 90.0
     assistant_name: str = "Assistente"
     port: int = 8765
+    backup_dir: Path | None = None  # None: daily backup is off
+    backup_keep_days: int = 30
 
 
 def default_data_dir(env: Mapping[str, str]) -> Path:
@@ -33,6 +35,22 @@ def default_data_dir(env: Mapping[str, str]) -> Path:
         return Path(base) / "Assistente"
     base = env.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
     return Path(base) / "assistente"
+
+
+def default_backup_dir(env: Mapping[str, str]) -> Path | None:
+    """%OneDrive%\\Assistente\\backups on Windows when OneDrive exists; off elsewhere."""
+    onedrive = env.get("OneDrive")
+    if sys.platform == "win32" and onedrive:
+        return Path(onedrive) / "Assistente" / "backups"
+    return None
+
+
+def _backup_dir(env: Mapping[str, str], configured: str | None) -> Path | None:
+    if configured is None:
+        return default_backup_dir(env)
+    if configured.strip().lower() == "off":
+        return None
+    return Path(configured)
 
 
 def load_config(env: Mapping[str, str] = os.environ) -> Config:
@@ -51,6 +69,8 @@ def load_config(env: Mapping[str, str] = os.environ) -> Config:
         monthly_limit_usd=float(get("MONTHLY_LIMIT_USD") or defaults.monthly_limit_usd),
         assistant_name=get("ASSISTANT_NAME") or defaults.assistant_name,
         port=int(get("PORT") or defaults.port),
+        backup_dir=_backup_dir(env, get("BACKUP_DIR")),
+        backup_keep_days=int(get("BACKUP_KEEP_DAYS") or defaults.backup_keep_days),
     )
 
 
