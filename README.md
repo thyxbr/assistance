@@ -297,9 +297,10 @@ Com o `assistente-tela --sem-janela` aberto, também dá para conferir:
 | De soltar a tecla ao primeiro som, com o cérebro de teste | 0,95 s | |
 | Ligar tudo com `assistente-tela` | cerca de 25 s | |
 | Nome sozinho ("Thyx."), voz do Piper, sem calibrar | 11 ou 12 de 12 (varia de uma rodada para outra) | |
-| Nome com pergunta ("Thyx, que horas são?") | 23 ou 24 de 24 | 90% ou mais |
-| Cumprimento com nome ("Bom dia, Thyx. ...") | 11 de 12 | |
+| Nome com pergunta ("Thyx, que horas são?") | 22 a 24 de 24 | 90% ou mais |
+| Cumprimento com nome ("Bom dia, Thyx. ...") | 11 ou 12 de 12 | |
 | Falsos alarmes: 72 frases sem o nome ou com palavras parecidas ("Fix", "Tia", "Pix", "tique-taque", "o Thyx" no meio) e 4 ruídos | 0 | 0 |
+| Frases que começam com palavra de verdade aceita como grafia do nome ("Chiques demais...", "Tiques nervosos...") | acorda em 11 de 12 (custo conhecido, ver Limites) | |
 | Cada conferência do começo da fala no Whisper | 0,19 s em média | |
 | Peso da escuta contínua | servidor de voz: cerca de 13% de um núcleo com a janela aberta (10% com Mudo); Whisper: 0% em silêncio, cerca de 0,2 s de placa por fala conferida | |
 | Do fim de "Thyx, que horas são?" ao primeiro som da resposta (Claude de verdade) | 3,4 s | até 6 s |
@@ -317,6 +318,7 @@ Quase todo o tempo até a resposta é o Claude pensando. Hoje a resposta inteira
 - Depois de cada resposta é preciso dizer o nome de novo (não há conversa contínua).
 - Fale a pergunta de uma vez: uma pausa de quase um segundo no meio encerra a pergunta, e só a parte de antes vai para o Claude. Para frases com pausas, use a barra de espaço.
 - Não dá para interromper falando por cima: enquanto ele pensa ou fala, a escuta fica parada (para ele não ouvir a própria voz). Use a tecla ou o Esc.
+- Algumas grafias aceitas do nome são palavras de verdade ("chiques", "tiques", "ticks", "tics", "cheeks", "chicks"), porque é assim que o Whisper às vezes escreve "Thyx". Uma frase que **começa** com uma delas ("Tiques nervosos são comuns.") acorda o assistente. Depois de calibrar, o arquivo `wake.json` mostra como o Whisper escreve o nome na sua voz; as grafias que você não usa podem ser tiradas da lista (é uma mudança no código, peça ao Claude).
 - Ele não reconhece **quem** está falando: qualquer pessoa que diga "Thyx" no começo da frase é atendida.
 - Rotinas só rodam com o cérebro ligado (o servidor com aviso no celular é uma etapa futura).
 - Vigias só pesquisam na internet; conferir o preço de uma página específica chega com o navegador (etapa 5).

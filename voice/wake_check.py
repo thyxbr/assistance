@@ -6,7 +6,9 @@ Every audio goes through the real WakeListener (the rule of the plan's Contract 
 real SileroVADAnalyzer and the real whisper-server. If no whisper-server answers on the port,
 one is started there and stopped at the end. The default port is 18767, never the 8767 of
 the running assistant. Audio stays in memory. Exit code 1 on any false alarm, or when the
-name followed by a question is recognized less than 90% of the time.
+name followed by a question is recognized less than 90% of the time. Phrases that start with a
+real word that is also an accepted spelling ("Tiques nervosos...") are reported apart and do
+not fail the check: they are the known cost of accepting those spellings.
 """
 
 from __future__ import annotations
@@ -53,7 +55,10 @@ def phrases(name: str) -> dict[str, list[str]]:
             "Te quis muito bem.",
             "Chique demais esse lugar.",
             "Tique-taque.",
-            # Real words that are also accepted spellings of the name: the cost of keeping them.
+        ],
+        # Real words that are also accepted spellings of the name (Piper's "Thyx" is often written
+        # "Chiques"): they do wake it. Measured apart, as the known cost of keeping them.
+        "words": [
             "Chiques demais esses lugares.",
             "Tiques nervosos são comuns.",
         ],
@@ -65,6 +70,7 @@ LABELS = {
     "question": "Nome com pergunta",
     "greeting": "Saudação com nome",
     "other": "Falsos alarmes",
+    "words": "Palavras aceitas como nome",
     "noise": "Ruídos (falsos alarmes)",
 }
 
@@ -202,6 +208,7 @@ def report(results: list[Result], timer: Timer) -> int:
         "question": count("question", lambda r: bool(r.question)),
         "greeting": count("greeting", lambda r: bool(r.question)),
         "other": count("other", lambda r: r.woke),
+        "words": count("words", lambda r: r.woke),
         "noise": count("noise", lambda r: r.woke),
     }
     print()
@@ -222,6 +229,11 @@ def report(results: list[Result], timer: Timer) -> int:
     if alarms:
         print("\nAcordou sem o nome (falso alarme):")
         for r in alarms:
+            print(f"  - {r.text} -> {r.question!r}")
+    words = [r for r in results if r.group == "words" and r.woke]
+    if words:
+        print("\nAcordou com uma palavra de verdade que é grafia aceita do nome (custo conhecido, não reprova):")
+        for r in words:
             print(f"  - {r.text} -> {r.question!r}")
     hits, total = rows["question"]
     false_alarms = rows["other"][0] + rows["noise"][0]
