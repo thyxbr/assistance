@@ -233,3 +233,10 @@ def test_server_down_gives_error_and_empty_text():
     )
     assert any(isinstance(f, ErrorFrame) for f in up)  # o erro sobe pela pipeline
     assert texts(down) == [""]
+
+
+def test_settings_are_complete():
+    from pipecat.utils.types import NOT_GIVEN
+
+    settings = WhisperServerSTT()._settings
+    assert settings.model is not NOT_GIVEN and settings.language is not NOT_GIVEN

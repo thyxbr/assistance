@@ -22,10 +22,12 @@ from pipecat.frames.frames import (
     TranscriptionFrame,
     VADUserStoppedSpeakingFrame,
 )
+from pipecat.services.settings import STTSettings
 from pipecat.services.stt_service import SegmentedSTTService
 from pipecat.utils.time import time_now_iso8601
 
 WHISPER_RATE = 16000
+MODEL_NAME = "ggml-large-v3-turbo"
 SILENCE_THRESHOLD = 200.0  # RMS of the loudest 30 ms window, in 16-bit sample units
 
 _TAGS = re.compile(r"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|[♪♫]+")
@@ -135,6 +137,8 @@ class WhisperServerSTT(SegmentedSTTService):
         timeout: float = 30.0,
         **kwargs,
     ):
+        # The language goes in each request, so pipecat's own language field stays unused.
+        kwargs.setdefault("settings", STTSettings(model=MODEL_NAME, language=None))
         super().__init__(**kwargs)
         self._base_url = base_url
         self._language = language
