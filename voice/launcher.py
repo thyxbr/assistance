@@ -12,6 +12,7 @@ that was already running keeps running.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import os
 import signal
 import subprocess
@@ -24,7 +25,7 @@ from typing import IO, Callable
 
 import httpx
 
-from voice.settings import REPO_DIR, VoiceSettings, load_voice_settings
+from voice.settings import INSTALL_VOICE_HINT, REPO_DIR, VENV_PYTHON, VoiceSettings, load_voice_settings
 from voice.whisper_server import WhisperServer, silent_wav
 
 POLL = 0.25
@@ -299,12 +300,15 @@ def missing_parts(settings: VoiceSettings, *, window: bool = True) -> list[str]:
                        "powershell -ExecutionPolicy Bypass -File scripts\\get-whisper-model.ps1")
     piper = settings.data_dir / "models" / "piper"
     if not all((piper / f"{settings.piper_voice}{ext}").is_file() for ext in (".onnx", ".onnx.json")):
-        missing.append(f"Falta a voz {settings.piper_voice}. Rode: python -m voice.tts")
+        missing.append(f"Falta a voz {settings.piper_voice}. {INSTALL_VOICE_HINT}")
+    if importlib.util.find_spec("pipecat") is None or importlib.util.find_spec("piper_tts") is None:
+        missing.append("Falta o Pipecat ou o Piper (a parte de voz). Na pasta do projeto, rode: "
+                       f"{VENV_PYTHON} -m pip install -e \".[dev,voice]\"")
     if window and not settings.electron_exe.is_file():
         missing.append(f"Falta o Electron ({settings.electron_exe}). Rode: "
                        "powershell -ExecutionPolicy Bypass -File scripts\\install-screen.ps1")
     if not _has_api_key():
-        missing.append("Falta a chave da API do Claude. Guarde com: keyring set assistente anthropic")
+        missing.append(f"Falta a chave da API do Claude. Guarde com: {VENV_PYTHON} -m keyring set assistente anthropic")
     return missing
 
 

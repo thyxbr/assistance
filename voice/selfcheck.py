@@ -296,7 +296,7 @@ def _report(result: dict, question: str) -> bool:
 
 
 def main(argv=None) -> int:
-    from voice.settings import load_voice_settings
+    from voice.settings import INSTALL_VOICE_HINT, load_voice_settings
     from voice.tts import synthesize_wav, voice_ready
     from voice.whisper_server import WhisperServer, WhisperServerError
 
@@ -308,7 +308,7 @@ def main(argv=None) -> int:
 
     settings = load_voice_settings()
     if not voice_ready(settings.data_dir, settings.piper_voice):
-        print("A voz do Piper não está instalada. Rode: python -m voice.tts")
+        print(f"A voz do Piper não está instalada. {INSTALL_VOICE_HINT}")
         return 1
     wav_path = settings.data_dir / "tmp" / "selfcheck-pergunta.wav"
     synthesize_wav(args.pergunta, settings.data_dir, wav_path, voice=settings.piper_voice)

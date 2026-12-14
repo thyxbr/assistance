@@ -17,6 +17,9 @@ DEFAULT_VOICE_PORT = 8766
 DEFAULT_WHISPER_PORT = 8767
 DEFAULT_PIPER_VOICE = "pt_BR-faber-medium"  # same as voice.tts.DEFAULT_VOICE (tested)
 REPO_DIR = Path(__file__).resolve().parent.parent
+# The python of the venv, for install hints: the python on PATH is the system one (no piper).
+VENV_PYTHON = r'& "$env:LOCALAPPDATA\Assistente\venv\Scripts\python.exe"'
+INSTALL_VOICE_HINT = f"Na pasta do projeto, rode uma vez: {VENV_PYTHON} -m voice.tts"
 
 
 @dataclass(frozen=True)

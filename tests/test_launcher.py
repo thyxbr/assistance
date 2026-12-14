@@ -252,3 +252,19 @@ def test_messages_use_portuguese_labels(tmp_path, ports):
 def test_real_parts_have_portuguese_labels(tmp_path):
     parts = build_parts(settings_in(tmp_path), window=True)
     assert [p.label for p in parts] == ["cérebro", "Whisper", "servidor de voz", "janela"]
+
+
+def test_install_hints_use_the_venv_python(tmp_path, fake_keyring, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    hint = next(p for p in missing_parts(settings_in(tmp_path)) if "voice.tts" in p)
+    assert r'& "$env:LOCALAPPDATA\Assistente\venv\Scripts\python.exe" -m voice.tts' in hint
+
+
+def test_missing_pipecat_is_reported(tmp_path, fake_keyring, monkeypatch):
+    import importlib.util
+
+    real = importlib.util.find_spec
+    monkeypatch.setattr("voice.launcher.importlib.util.find_spec",
+                        lambda name, *a: None if name == "pipecat" else real(name, *a))
+    hint = [p for p in missing_parts(settings_in(tmp_path)) if "Pipecat" in p]
+    assert hint and ".[dev,voice]" in hint[0]

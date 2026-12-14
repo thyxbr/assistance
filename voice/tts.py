@@ -15,6 +15,7 @@ from piper_tts import PiperVoice, download_voices
 from pipecat.services.piper.tts import PiperTTSService
 from pipecat.services.tts_service import TTSService
 
+from voice.settings import VENV_PYTHON
 from voice.speech_text import clean_for_speech
 
 DEFAULT_VOICE = "pt_BR-faber-medium"
@@ -46,12 +47,12 @@ def ensure_voice(data_dir: Path, voice: str = DEFAULT_VOICE) -> Path:
     except Exception as exc:
         raise RuntimeError(
             f"Não consegui baixar a voz '{voice}'. Verifique a conexão com a internet "
-            f"e rode de novo: python -m voice.tts ({exc})"
+            f"e rode de novo, na pasta do projeto: {VENV_PYTHON} -m voice.tts ({exc})"
         ) from exc
     if not voice_ready(data_dir, voice):
         raise RuntimeError(
             f"O download da voz '{voice}' terminou, mas os arquivos não estão em {folder}. "
-            "Rode de novo: python -m voice.tts"
+            f"Rode de novo, na pasta do projeto: {VENV_PYTHON} -m voice.tts"
         )
     return model
 
@@ -60,7 +61,7 @@ def _require_voice(data_dir: Path, voice: str) -> None:
     if not voice_ready(data_dir, voice):
         raise RuntimeError(
             f"A voz '{voice}' ainda não foi baixada para {voices_dir(data_dir)}. "
-            "Rode uma vez: python -m voice.tts"
+            f"Na pasta do projeto, rode uma vez: {VENV_PYTHON} -m voice.tts"
         )
 
 

@@ -28,7 +28,7 @@ assistente-backup = "brain.backup:main"
 
 [project.optional-dependencies]
 dev = ["pytest"]
-voice = ["pipecat-ai[webrtc]", "piper-tts"]
+voice = ["pipecat-ai[webrtc]~=1.18.0", "piper-tts~=1.9"]
 
 [tool.setuptools.packages.find]
 include = ["brain*", "cli*", "voice*"]

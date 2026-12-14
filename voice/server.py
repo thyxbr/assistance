@@ -30,7 +30,7 @@ from pipecat.workers.runner import WorkerRunner
 
 from voice.bridge import AssistantBridge
 from voice.ptt import PushToTalkGate, Session
-from voice.settings import VoiceSettings, load_voice_settings
+from voice.settings import INSTALL_VOICE_HINT, VoiceSettings, load_voice_settings
 
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
 JPEG_MAGIC = b"\xff\xd8\xff"
@@ -269,7 +269,7 @@ def main() -> None:
         print("Não achei o token do cérebro. Ligue o cérebro uma vez (assistente-cerebro) e tente de novo.")
         sys.exit(1)
     if not voice_ready(settings.data_dir, settings.piper_voice):
-        print(f"A voz {settings.piper_voice} não está instalada. Rode uma vez: python -m voice.tts")
+        print(f"A voz {settings.piper_voice} não está instalada. {INSTALL_VOICE_HINT}")
         sys.exit(1)
 
     whisper = None
