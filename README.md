@@ -315,6 +315,7 @@ Quase todo o tempo até a resposta é o Claude pensando. Hoje a resposta inteira
 
 - "Thyx" é um nome de uma sílaba. Foi medido só com a voz do Piper; com a sua voz, calibre e faça o teste manual. Se ele errar mais de uma vez em cinco mesmo calibrado, as saídas são um apelido mais longo ("Thyx aí") ou a barra de espaço.
 - Depois de cada resposta é preciso dizer o nome de novo (não há conversa contínua).
+- Fale a pergunta de uma vez: uma pausa de quase um segundo no meio encerra a pergunta, e só a parte de antes vai para o Claude. Para frases com pausas, use a barra de espaço.
 - Não dá para interromper falando por cima: enquanto ele pensa ou fala, a escuta fica parada (para ele não ouvir a própria voz). Use a tecla ou o Esc.
 - Ele não reconhece **quem** está falando: qualquer pessoa que diga "Thyx" no começo da frase é atendida.
 - Rotinas só rodam com o cérebro ligado (o servidor com aviso no celular é uma etapa futura).
