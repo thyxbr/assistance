@@ -4,7 +4,7 @@
 
 const path = require('node:path');
 
-const ALLOWED_BRAIN_PATHS = ['/projects', '/facts', '/usage'];
+const ALLOWED_BRAIN_PATHS = ['/projects', '/facts', '/usage', '/routines', '/routines/status', '/notices'];
 
 function stripSlash(url) {
   return String(url).replace(/\/+$/, '');
@@ -44,7 +44,7 @@ function loadSettings(env, readFile) {
     dataDir,
     userDataDir: path.join(dataDir, 'electron-data'),
     logPath: path.join(dataDir, 'logs', 'screen.log'),
-    assistantName: (env.ASSISTENTE_ASSISTANT_NAME || '').trim() || 'Assistente',
+    assistantName: (env.ASSISTENTE_ASSISTANT_NAME || '').trim() || 'Thyx',
     mock: env.ASSISTENTE_SCREEN_MOCK === '1' || Boolean(selftest),
     selftest,
     selftestDelayMs: Number.isFinite(delay) && delay >= 0 ? delay : 3000,
@@ -55,6 +55,18 @@ function loadSettings(env, readFile) {
 
 function isAllowedBrainPath(p) {
   return typeof p === 'string' && ALLOWED_BRAIN_PATHS.includes(p);
+}
+
+// POST is limited to a closed list: pause/resume/cancel a routine, dismiss notices.
+const BRAIN_POST_RE = /^\/(?:routines\/\d{1,9}\/(?:pause|resume|cancel)|notices\/\d{1,9}\/dismiss|notices\/dismiss-all)$/;
+
+function isAllowedBrainPost(p) {
+  return typeof p === 'string' && p.length < 64 && BRAIN_POST_RE.test(p);
+}
+
+function brainPostUrlFor(brainUrl, p) {
+  if (!isAllowedBrainPost(p)) throw new Error('Caminho do cérebro não permitido.');
+  return stripSlash(brainUrl) + p;
 }
 
 function isSafeLink(url) {
@@ -88,4 +100,4 @@ function isProcessAlive(pid, kill = process.kill.bind(process)) {
   }
 }
 
-module.exports = { loadSettings, isAllowedBrainPath, isSafeLink, brainUrlFor, isProcessAlive };
+module.exports = { loadSettings, isAllowedBrainPath, isAllowedBrainPost, brainPostUrlFor, isSafeLink, brainUrlFor, isProcessAlive };

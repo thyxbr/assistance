@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('assistente', {
     for (const [k, v] of Object.entries(params || {})) if (typeof v === 'string') clean[k] = v;
     return ipcRenderer.invoke('assistente:brain-get', String(path), clean);
   },
+  brainPost: (path) => ipcRenderer.invoke('assistente:brain-post', String(path)),
   openExternal: (url) => ipcRenderer.invoke('assistente:open-external', String(url)),
   log: (text) => ipcRenderer.send('assistente:log', String(text).slice(0, 2000)),
 });

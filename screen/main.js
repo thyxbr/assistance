@@ -5,7 +5,7 @@
 const { app, BrowserWindow, ipcMain, protocol, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const { loadSettings, isSafeLink, brainUrlFor, isProcessAlive } = require('./settings.js');
+const { loadSettings, isSafeLink, brainUrlFor, brainPostUrlFor, isProcessAlive } = require('./settings.js');
 
 const settings = loadSettings(process.env, (p) => fs.readFileSync(p, 'utf8'));
 const RENDERER_DIR = path.join(__dirname, 'renderer');
@@ -125,6 +125,15 @@ function registerIpc() {
     const url = brainUrlFor(settings.brainUrl, p, params);
     const res = await fetch(url, { headers: authHeaders(), signal: AbortSignal.timeout(10000) });
     return readJson(res, 'O cérebro');
+  });
+
+  ipcMain.handle('assistente:brain-post', async (event, p) => {
+    fromOwnPage(event);
+    const url = brainPostUrlFor(settings.brainUrl, p);
+    const res = await fetch(url, { method: 'POST', headers: authHeaders(), signal: AbortSignal.timeout(10000) });
+    let body = null;
+    try { body = await res.json(); } catch { /* no JSON body */ }
+    return { ok: res.ok, status: res.status, body };
   });
 
   ipcMain.handle('assistente:open-external', async (event, url) => {
