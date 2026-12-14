@@ -1,4 +1,5 @@
 import math
+from datetime import datetime
 
 import pytest
 from fakes import ConnectionFailure, FakeEmbedder, ScriptedLLM, script, tool
@@ -80,3 +81,15 @@ def test_tool_loop_stops(engine):
     script(engine, *[tool("recall", query="x")] * 20)
     engine.send(1, "oi")
     assert engine.llm.calls <= 8
+
+
+@pytest.mark.parametrize("mode", ["text", "voice"])
+def test_claude_knows_the_date_and_time(db, tmp_path, mode):
+    start_conversation(db, None)
+    config = load_config({"ASSISTENTE_DATA_DIR": str(tmp_path)})
+    engine = ChatEngine(db, ScriptedLLM(), FakeEmbedder(), config, clock=lambda: datetime(2026, 12, 14, 12, 30))
+    engine.send(1, "que dia é hoje?", mode=mode)
+    system = engine.llm.params[-1]["system"]
+    assert "segunda-feira, 14 de dezembro de 2026, 12:30" in system[-1]["text"]
+    assert "cache_control" not in system[-1]  # the date changes; keep it after the cached prefix
+    assert any("cache_control" in block for block in system[:-1])

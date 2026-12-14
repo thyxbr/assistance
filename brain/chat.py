@@ -10,6 +10,7 @@ import sqlite3
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime
 from itertools import groupby
 
 import anthropic
@@ -205,8 +206,20 @@ def _sources(content) -> list[dict]:
     return found
 
 
+_WEEKDAYS = ("segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo")
+_MONTHS = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+           "novembro", "dezembro")
+
+
+def now_in_portuguese(moment: datetime) -> str:
+    """'segunda-feira, 14 de dezembro de 2026, 12:30', without depending on the system locale."""
+    return (f"{_WEEKDAYS[moment.weekday()]}, {moment.day} de {_MONTHS[moment.month - 1]} de {moment.year}, "
+            f"{moment.hour:02d}:{moment.minute:02d}")
+
+
 class ChatEngine:
-    def __init__(self, db: sqlite3.Connection, llm, embedder, config: Config):
+    def __init__(self, db: sqlite3.Connection, llm, embedder, config: Config, *, clock=datetime.now):
+        self.clock = clock  # local time of the user's computer
         self.db = db
         self.llm = llm
         self.embedder = _OllamaGuard(embedder)
@@ -256,6 +269,8 @@ class ChatEngine:
         return [
             {"type": "text", "text": instructions},
             {"type": "text", "text": context, "cache_control": {"type": "ephemeral"}},
+            # After the cached prefix: the time changes every minute.
+            {"type": "text", "text": f"Agora: {now_in_portuguese(self.clock())} (horário do computador do usuário)."},
         ]
 
     def _memories(self, text: str, project_id: int | None, card: str) -> str:
