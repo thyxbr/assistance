@@ -278,12 +278,13 @@ class WakeListener(SessionProcessor):
             self._resume_samples = _samples(self._settings.resume_delay_secs)
             return
         self._suspended = False
-        if self._resume_samples > 0:
-            self._resume_samples -= count
-            return
-
         self._add_to_ring(pcm)
         state = await self._vad.analyze_audio(pcm)
+        if self._resume_samples > 0:
+            # Right after a reply: no segment opens yet, but the audio fills the pre-roll and the
+            # detector keeps track, so a name said in this short gap still reaches the check.
+            self._resume_samples -= count
+            return
         if not self._may_listen():  # something changed while the detector ran
             return
         speaking = state in (VADState.SPEAKING, VADState.STOPPING)

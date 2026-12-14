@@ -128,6 +128,46 @@ def test_listens_again_shortly_after_going_back_to_idle():
     assert stt.seconds[0] <= 1.2 + 1.0 + 0.1   # the speech from before idle is not in it
 
 
+class HangoverVAD(ScriptedVAD):
+    """Like Silero: stays SPEAKING for a while (stop_secs) after the speech ends."""
+
+    def __init__(self, hangover_frames: int = 40):
+        super().__init__()
+        self.hangover_frames = hangover_frames
+        self._left = 0
+
+    def set_params(self, params):
+        super().set_params(params)
+        self._left = 0
+
+    async def analyze_audio(self, buffer: bytes):
+        from pipecat.audio.vad.vad_analyzer import VADState
+
+        self.calls += 1
+        if any(buffer):
+            self._left = self.hangover_frames
+            return VADState.SPEAKING
+        if self._left > 0:
+            self._left -= 1
+            return VADState.STOPPING
+        return VADState.QUIET
+
+
+def test_name_said_right_after_the_voice_stops_is_not_lost():
+    stt = FakeTranscriber(["Thyx.", "Cheeks.", "Que horas são?"])
+    listener = make_listener(stt, phase="speaking", vad=HangoverVAD())
+
+    async def back_to_idle():
+        listener.session.phase = "idle"
+
+    # The name starts 0.2 s after idle and ends inside the 0.5 s resume delay.
+    frames = silence(0.2) + [wait(0.05), CallFrame(back_to_idle)] + silence(0.2) + speech(0.24)
+    frames += silence(1.5) + speech(1.2) + silence(1.5)
+    down = run_listener(frames, stt, listener=listener)
+    assert transcriptions(down) == ["Que horas são?"] and states(down) == ["listening", "thinking"]
+    assert stt.seconds[0] >= 0.2 + 0.24   # the head holds the name from its start
+
+
 def test_the_key_wins_over_the_name():
     stt = FakeTranscriber(["Thyx, que"])
     down = run_listener(speech(1.0) + [VADUserStartedSpeakingFrame()] + speech(1.0) + silence(1.0), stt)
