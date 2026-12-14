@@ -1,6 +1,6 @@
 # Assistente pessoal
 
-Um assistente que conversa com você pelo terminal, organiza tudo em projetos, lembra das conversas, pesquisa na internet e olha a sua bancada pela webcam. Esta é a etapa 1: o "cérebro", ainda sem voz.
+Um assistente pessoal para qualquer assunto: conversa com você pelo terminal, lembra das conversas, pesquisa na internet e olha pela webcam. Projetos são opcionais e servem para separar assuntos longos. Esta é a etapa 1: o "cérebro", ainda sem voz.
 
 Ele tem duas partes:
 
@@ -109,11 +109,15 @@ Algumas coisas sempre pedem a sua confirmação (`Confirma? (s/n)`): criar, arqu
 
 ### Exemplos
 
-- "cria um projeto chamado Eletrônica para aprender a montar braços mecânicos"
-- "vamos continuar o projeto de eletrônica"
-- "anota que eu tenho 3 servos SG90"
-- "quanto custa um SG90 no Brasil?"
-- "esquece o que eu falei sobre a fonte de 9 V"
+- "me dá uma ideia de jantar rápido com frango"
+- "lembra que eu prefiro voos de manhã"
+- "quanto está o dólar hoje?"
+- `/foto o que está escrito nesse rótulo?`
+- "cria um projeto chamado Mudança para organizar a troca de apartamento"
+- "vamos continuar o projeto da mudança"
+- "esquece o que eu falei sobre o voo"
+
+As regras de segurança de eletrônica (energia desligada, multímetro, 5 a 12 V) só entram quando você estiver montando ou conferindo um circuito.
 
 ### Se algo der errado
 
@@ -167,14 +171,22 @@ Na varredura, as notas 0,30 e 0,40 acertaram 19 e 18 de 20, e a 0,50 só 14. Por
 
 ### Memória entre conversas
 
-1. Crie o projeto Eletrônica e conte três coisas sobre ele.
+1. Crie um projeto e conte três coisas sobre ele.
 2. Rode `/sair`.
-3. Abra `assistente` de novo e diga "vamos continuar o projeto de eletrônica".
+3. Abra `assistente` de novo e peça para continuar o projeto.
 4. Confira se o resumo cita as três coisas.
 
-Resultado: _a preencher_
+Resultado em 14/12/2026: ele lembrou do objetivo contado na conversa anterior. O teste também mostrou que o Claude não ficava sabendo da sua resposta ao `Confirma? (s/n)`, o que já foi corrigido. Três pontos ficaram como o plano define:
 
-### Fotos da protoboard
+- criar um projeto não abre o projeto na conversa, então o que você conta logo depois vai para Geral;
+- ninguém preenche "onde parou" e "próximo passo" sozinho no fim da conversa;
+- as respostas ainda saem longas e com formatação.
+
+### Webcam
+
+Para testar agora, use `/foto` com qualquer objeto ou texto e confira se ele descreve certo.
+
+### Fotos da protoboard (para quando tiver os componentes)
 
 Tire 5 fotos de montagens na protoboard, com a energia desligada, e anote se ele acertou o que viu.
 
