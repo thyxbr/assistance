@@ -907,7 +907,7 @@ Com o headset, depois de `assistente-tela`:
 7. Clique em **Mudo** e diga "Thyx, que horas são?": nada acontece, nem com a barra de espaço. Desligue o Mudo, crie um lembrete para daqui a um minuto, ligue o Mudo de novo e espere: nada é falado, e o botão **Rotinas** ganha um número. Abra Rotinas, veja o aviso em "Esperando você" e clique em **Visto**.
 8. Diga **"Thyx, todo dia às 8 me dá um resumo das notícias de tecnologia."** Abra **Rotinas**: a tarefa aparece com "todo dia às 08:00". Clique em **Pausar** e depois em **Cancelar**.
 9. Diga **"Thyx, cancela todas as rotinas."** Aparece o pedido com **Confirmar** e **Cancelar**; só o clique vale.
-10. Feche tudo. Crie um lembrete para daqui a três minutos pelo terminal (`assistente`), feche o cérebro, espere cinco minutos e abra o `assistente-tela`: ele diz que há um aviso esperando, e em Rotinas aparece "Lembrete perdido das HH:MM".
+10. Feche tudo. Crie um lembrete para daqui a um minuto pelo terminal (`assistente`), feche o cérebro, espere pelo menos oito minutos e abra o `assistente-tela`: ele diz "Você tem 1 aviso esperando. Está em Rotinas." (fora do horário de silêncio), e em Rotinas aparece "Lembrete perdido das HH:MM". Um lembrete só conta como perdido quando passou mais de cinco minutos da hora; se o cérebro ficar fechado menos que isso, o lembrete é falado normalmente ao abrir.
 
 Se o passo 3 falhar mais de uma vez em cinco, mesmo depois de calibrar, o nome é curto demais para a sua voz: avise, e as saídas são um apelido mais longo para chamar ("Thyx aí", por exemplo) ou continuar na barra de espaço.
 
