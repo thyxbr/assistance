@@ -12,8 +12,13 @@ import threading
 from collections.abc import Callable
 from datetime import datetime, timedelta
 
+import anthropic
+
+from brain.llm import BudgetExceeded
+from brain.meta import get_meta, set_meta
 from brain.notices import expire_pending, insert_notice
-from brain.routines import Schedule, fmt, is_quiet, next_run, parse_time
+from brain.routine_runner import RoutineError, routine_cost_today, run_task, run_watch
+from brain.routines import Schedule, fmt, is_quiet, next_run, parse_time, routine_dict
 
 log = logging.getLogger(__name__)
 
@@ -24,6 +29,10 @@ MAX_ERRORS = 3
 
 REMINDER_TITLE = "Lembrete"
 MISSED_REMINDER = "Lembrete perdido das {time}: {text}"
+MISSED_TASK = "Tarefa perdida das {time}: {title}."
+LIMIT_KEY = "routines_limit_notice"  # local date of the last "limit reached" notice
+DAILY_LIMIT_TEXT = "As rotinas com inteligência chegaram ao limite de gasto de hoje. Os lembretes continuam."
+MONTHLY_LIMIT_TEXT = "As rotinas com inteligência pararam: o limite de gasto do mês foi atingido. Os lembretes continuam."
 
 
 def _notice_status(db: sqlite3.Connection, config, now: datetime) -> str:
@@ -84,8 +93,113 @@ def record_failure(db: sqlite3.Connection, config, row: sqlite3.Row, now: dateti
     return None
 
 
+def _limit_reached(db: sqlite3.Connection, config, now: datetime, text: str) -> int | None:
+    """The AI routine does not run and does not count an error. One system notice per local day."""
+    today = now.date().isoformat()
+    if get_meta(db, LIMIT_KEY) == today:
+        return None
+    with db:
+        notice_id = insert_notice(
+            db, kind="system", title="Limite das rotinas", text=text, due_at=now,
+            status=_notice_status(db, config, now),
+        )
+    set_meta(db, LIMIT_KEY, today)
+    return notice_id
+
+
+def _failure_reason(error: Exception) -> str:
+    if isinstance(error, RoutineError):
+        return str(error)
+    if isinstance(error, anthropic.APIConnectionError):
+        return "Não consegui falar com o Claude."
+    if isinstance(error, anthropic.APIStatusError):
+        return f"O Claude respondeu com erro {error.status_code}."
+    return "Erro na API do Claude."
+
+
+def _skip_late_task(db: sqlite3.Connection, row: sqlite3.Row, schedule: Schedule, due: datetime, now: datetime):
+    """A task more than TASK_CATCH_UP late is not redone. Returns the missed notice id, if any."""
+    upcoming = next_run(schedule, now)
+    with db:
+        if upcoming is not None:
+            db.execute("update routines set next_run_at = ? where id = ?", (fmt(upcoming), row["id"]))
+            return None
+        db.execute("update routines set next_run_at = null, status = 'done', last_result = ? where id = ?",
+                   ("Tarefa perdida.", row["id"]))
+        return insert_notice(
+            db, kind="task", title=row["title"], text=MISSED_TASK.format(time=f"{due:%H:%M}", title=row["title"]),
+            due_at=now, routine_id=row["id"], missed=True, status="waiting",
+        )
+
+
+def _run_ai(db: sqlite3.Connection, llm, embedder, config, row: sqlite3.Row, now: datetime, result: dict) -> bool:
+    """Run one watch or task. Returns True when Claude was called (even if it failed)."""
+    schedule = Schedule.from_json(row["schedule_json"])
+    due = parse_time(row["next_run_at"])
+    if row["kind"] == "task" and now - due > TASK_CATCH_UP:
+        notice = _skip_late_task(db, row, schedule, due, now)
+        if notice is not None:
+            result["notices"].append(notice)
+        result["ran"].append(row["id"])
+        return False
+    if routine_cost_today(db, now) >= config.routines_daily_limit_usd:
+        result["limit_reached"] = True
+        notice = _limit_reached(db, config, now, DAILY_LIMIT_TEXT)
+        if notice is not None:
+            result["notices"].append(notice)
+        return False
+
+    routine = routine_dict(row, now)
+    # The Claude call happens outside any database transaction.
+    try:
+        outcome = run_watch(llm, routine, now) if row["kind"] == "watch" else run_task(
+            db, llm, embedder, routine, config, now
+        )
+    except BudgetExceeded:
+        result["limit_reached"] = True
+        notice = _limit_reached(db, config, now, MONTHLY_LIMIT_TEXT)
+        if notice is not None:
+            result["notices"].append(notice)
+        return True
+    except (anthropic.APIError, RoutineError) as error:
+        log.warning("Routine %s failed: %s", row["id"], _failure_reason(error))
+        notice = record_failure(db, config, row, now, _failure_reason(error))
+        if notice is not None:
+            result["notices"].append(notice)
+        result["ran"].append(row["id"])
+        return True
+
+    upcoming = next_run(schedule, now)
+    with db:
+        if row["kind"] == "watch":
+            notice = None
+            if outcome.changed:
+                notice = insert_notice(
+                    db, kind="watch", title=row["title"], text=outcome.notice, due_at=now, routine_id=row["id"],
+                    status=_notice_status(db, config, now),
+                )
+            last = outcome.notice if outcome.changed else "Sem novidade."
+            db.execute("update routines set state = ? where id = ?", (outcome.state, row["id"]))
+        else:
+            notice = insert_notice(
+                db, kind="task", title=row["title"], text=outcome.text, due_at=now, routine_id=row["id"],
+                panel=outcome.panel, status=_notice_status(db, config, now),
+            )
+            last = outcome.text
+        db.execute(
+            "update routines set error_count = 0, last_run_at = ?, last_result = ?, next_run_at = ?, "
+            "status = case when ? is null then 'done' else status end where id = ?",
+            (fmt(now), last[:1000], fmt(upcoming), fmt(upcoming), row["id"]),
+        )
+    if notice is not None:
+        result["notices"].append(notice)
+    result["ran"].append(row["id"])
+    return True
+
+
 def tick(db: sqlite3.Connection, llm, embedder, config, now: datetime) -> dict:
     """One pass: expire unclaimed notices, then run every due active routine, oldest first.
+    Reminders never call Claude; at most one watch or task calls Claude per tick.
     Returns {"ran": [routine ids], "notices": [notice ids], "limit_reached": bool}."""
     result = {"ran": [], "notices": [], "limit_reached": False}
     expire_pending(db, now)
@@ -94,11 +208,14 @@ def tick(db: sqlite3.Connection, llm, embedder, config, now: datetime) -> dict:
         "order by next_run_at, id",
         (fmt(now),),
     ).fetchall()
+    ai_called = False  # at most one AI routine per tick
     for row in rows:
         try:
             if row["kind"] == "reminder":
                 result["notices"].append(_fire_reminder(db, config, row, now))
                 result["ran"].append(row["id"])
+            elif not ai_called:
+                ai_called = _run_ai(db, llm, embedder, config, row, now, result)
         except Exception as error:  # one broken routine never blocks the others
             log.exception("Routine %s failed", row["id"])
             try:

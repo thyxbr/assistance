@@ -133,3 +133,152 @@ def test_run_once_ticks_now(tmp_path, config):
     scheduler.stop()
     assert len(result["notices"]) == 1
     main.close()
+
+
+# AI routines (watch and task)
+
+from fakes import ConnectionFailure, JsonLLM, ScriptedLLM  # noqa: E402
+from routine_fakes import make_task, make_watch, spend  # noqa: E402
+
+from brain.llm import BudgetExceeded  # noqa: E402
+
+
+def test_watch_notifies_only_when_something_changed(db, config):
+    llm = JsonLLM()
+    llm.returns({"changed": False, "state": "R$ 120", "notice": ""},
+                {"changed": True, "state": "R$ 95", "notice": "O servo baixou para R$ 95."})
+    make_watch(db, every_minutes=60, text="Avisa se o servo SG90 ficar abaixo de R$ 100.")
+    tick(db, llm, None, config, NOW + timedelta(hours=1))
+    assert all_notices(db) == [] and get_routine(db, 1)["state"] == "R$ 120"
+    tick(db, llm, None, config, NOW + timedelta(hours=2))
+    assert all_notices(db)[0]["text"] == "O servo baixou para R$ 95." and get_routine(db, 1)["state"] == "R$ 95"
+    assert all_notices(db)[0]["kind"] == "watch"
+    assert "R$ 120" in llm.all_prompts  # the second check got the previous state
+    assert get_routine(db, 1)["next_run_at"] == "2026-12-14T15:30:00"
+
+
+def test_task_result_is_spoken_short_with_details_in_the_panel(db, config):
+    llm = ScriptedLLM()
+    llm.replies.append('Hoje tem duas coisas. <painel titulo="Agenda">- a\n- b</painel>')
+    make_task(db, at=NOW + timedelta(minutes=1), title="Resumo do dia")
+    tick(db, llm, None, config, NOW + timedelta(minutes=1))
+    [notice] = all_notices(db)
+    assert (notice["kind"], notice["title"], notice["text"]) == ("task", "Resumo do dia", "Hoje tem duas coisas.")
+    assert notice["panel"] == {"title": "Agenda", "markdown": "- a\n- b"} and notice["status"] == "pending"
+    routine = get_routine(db, 1)
+    assert routine["status"] == "done" and routine["last_result"] == "Hoje tem duas coisas."
+
+
+def test_daily_limit_stops_ai_routines_but_not_reminders(db, config):
+    spend(db, kind="routine_task", usd=1.0, when=NOW)
+    make_task(db, at=NOW + timedelta(minutes=1))
+    make_reminder(db, at=NOW + timedelta(minutes=1))
+    result = tick(db, ExplodingLLM(), None, config, NOW + timedelta(minutes=2))
+    kinds = sorted(n["kind"] for n in all_notices(db))
+    assert kinds == ["reminder", "system"] and result["limit_reached"] and get_routine(db, 1)["error_count"] == 0
+    assert "limite de gasto de hoje" in [n for n in all_notices(db) if n["kind"] == "system"][0]["text"]
+    tick(db, ExplodingLLM(), None, config, NOW + timedelta(minutes=3))
+    assert sorted(n["kind"] for n in all_notices(db)) == ["reminder", "system"]  # once per day
+    assert get_routine(db, 1)["status"] == "active"
+
+
+def test_limit_notice_comes_back_the_next_day(db, config):
+    spend(db, kind="routine_task", usd=1.0, when=NOW)
+    make_task(db, at=NOW + timedelta(minutes=1))
+    tick(db, ExplodingLLM(), None, config, NOW + timedelta(minutes=2))
+    tomorrow = NOW + timedelta(days=1)
+    spend(db, kind="routine_task", usd=1.0, when=tomorrow)
+    make_task(db, at=tomorrow + timedelta(minutes=1), now=tomorrow)
+    tick(db, ExplodingLLM(), None, config, tomorrow + timedelta(minutes=2))
+    assert [n["kind"] for n in all_notices(db)].count("system") == 2
+
+
+def test_monthly_limit_also_stops_ai_routines_without_errors(db, config):
+    llm = JsonLLM()
+    llm.returns(BudgetExceeded())
+    make_watch(db, every_minutes=60)
+    result = tick(db, llm, None, config, NOW + timedelta(hours=1))
+    assert result["limit_reached"] and get_routine(db, 1)["error_count"] == 0
+    assert [n["kind"] for n in all_notices(db)] == ["system"]
+
+
+def test_chat_spending_does_not_count_against_the_routine_limit(db, config):
+    spend(db, kind="chat", usd=50.0, when=NOW)
+    llm = JsonLLM()
+    llm.returns({"changed": True, "state": "x", "notice": "Mudou."})
+    make_watch(db, every_minutes=60)
+    assert not tick(db, llm, None, config, NOW + timedelta(hours=1))["limit_reached"] and llm.calls == 1
+
+
+def test_yesterdays_spending_does_not_count(db, config):
+    spend(db, kind="routine_watch", usd=5.0, when=NOW - timedelta(days=1))
+    llm = JsonLLM()
+    llm.returns({"changed": False, "state": "x", "notice": ""})
+    make_watch(db, every_minutes=60)
+    tick(db, llm, None, config, NOW + timedelta(hours=1))
+    assert llm.calls == 1
+
+
+def test_three_errors_in_a_row_pause_the_routine_and_warn(db, config):
+    llm = JsonLLM()
+    llm.returns(ConnectionFailure(), ConnectionFailure(), ConnectionFailure())
+    make_task(db, daily_time="08:00", title="Resumo do dia")
+    for minutes in (0, 11, 22):
+        tick(db, llm, None, config, datetime(2026, 12, 15, 8, minutes))
+    routine = get_routine(db, 1)
+    assert routine["status"] == "paused" and routine["error_count"] == 3 and routine["pause_reason"]
+    assert "pausou depois de três erros" in all_notices(db)[-1]["text"]
+    assert "retoma a rotina 1" in all_notices(db)[-1]["text"] and len(all_notices(db)) == 1
+    assert llm.calls == 3
+
+
+def test_a_failure_retries_in_ten_minutes(db, config):
+    llm = JsonLLM()
+    llm.returns(ConnectionFailure())
+    make_watch(db, every_minutes=60)
+    tick(db, llm, None, config, NOW + timedelta(hours=1))
+    routine = get_routine(db, 1)
+    assert routine["error_count"] == 1 and routine["next_run_at"] == "2026-12-14T13:40:00"
+    assert routine["last_result"] and all_notices(db) == []
+
+
+def test_success_resets_the_error_count(db, config):
+    llm = JsonLLM()
+    llm.returns(ConnectionFailure(), "não é json", {"changed": False, "state": "ok", "notice": ""})
+    make_watch(db, every_minutes=60)
+    tick(db, llm, None, config, NOW + timedelta(hours=1))
+    tick(db, llm, None, config, NOW + timedelta(hours=1, minutes=10))
+    assert get_routine(db, 1)["error_count"] == 2
+    tick(db, llm, None, config, NOW + timedelta(hours=1, minutes=20))
+    assert get_routine(db, 1)["error_count"] == 0 and get_routine(db, 1)["status"] == "active"
+
+
+def test_task_more_than_six_hours_late_is_not_redone(db, config):
+    make_task(db, at=datetime(2026, 12, 14, 13, 0), title="Resumo")
+    make_task(db, daily_time="13:00", title="Diário")
+    tick(db, ExplodingLLM(), None, config, datetime(2026, 12, 14, 20, 0))
+    [notice] = waiting_notices(db)
+    assert notice["missed"] and notice["text"] == "Tarefa perdida das 13:00: Resumo."
+    assert get_routine(db, 1)["status"] == "done"
+    assert get_routine(db, 2)["next_run_at"] == "2026-12-15T13:00:00" and get_routine(db, 2)["status"] == "active"
+
+
+def test_only_one_ai_call_per_tick(db, config):
+    llm = JsonLLM()
+    llm.returns(*[{"changed": False, "state": "x", "notice": ""}] * 2)
+    make_watch(db, every_minutes=60)
+    make_watch(db, every_minutes=60)
+    make_reminder(db, in_minutes=60)
+    result = tick(db, llm, None, config, NOW + timedelta(hours=1))
+    assert llm.calls == 1 and len(all_notices(db)) == 1  # the reminder still fired
+    assert sorted(result["ran"]) == [1, 3]
+    tick(db, llm, None, config, NOW + timedelta(hours=1, seconds=15))
+    assert llm.calls == 2
+
+
+def test_ai_notice_in_quiet_hours_waits(db, config):
+    llm = JsonLLM()
+    llm.returns({"changed": True, "state": "x", "notice": "Mudou."})
+    make_watch(db, every_minutes=600)  # 22:30
+    tick(db, llm, None, config, datetime(2026, 12, 14, 22, 30))
+    assert [n["text"] for n in waiting_notices(db)] == ["Mudou."]
