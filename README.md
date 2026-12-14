@@ -184,7 +184,8 @@ Detalhes:
 - "que dia é hoje?"
 - "qual é a capital do Paraná?"
 - "me passa os passos para fazer café coado" (abre o painel com a lista)
-- "compara três fontes de 5 V" (abre o painel com detalhes e as fontes da pesquisa)
+- "compara três fontes de 5 V" (abre o painel com a comparação)
+- "pesquisa na internet a cotação do dólar hoje" (pesquisa e mostra as fontes no painel)
 - "pode fechar"
 
 ### Se algo der errado com a voz ou a tela
@@ -201,6 +202,7 @@ Detalhes:
 | "O limite de gasto do mês foi atingido." | Aparece escrito, sem voz. Espere o mês virar ou aumente `ASSISTENTE_MONTHLY_LIMIT_USD` |
 | "O whisper-server não ligou" | Veja `logs\whisper.log`. Se o arquivo não existir, rode `scripts\build-whisper.ps1` |
 | "A janela não abriu (ela já está aberta?)" | Só pode haver uma janela. Procure a que já está aberta |
+| Fechei o terminal do `assistente-tela` (e não a janela) | Isso desliga o cérebro, o Whisper e a voz. A janela percebe e fecha sozinha em até 2 segundos. O jeito certo de encerrar é fechar a janela |
 | A voz lê uma sigla ou nome em inglês de um jeito estranho | É limitação da voz do Piper (por exemplo, "SG90" vira "ésse gê noventa") |
 
 Registros de cada parte: `%LOCALAPPDATA%\Assistente\logs\` (`brain.log`, `whisper.log`, `voice.log`, `screen.log` e `electron.log`).
@@ -227,10 +229,14 @@ Para conferir com o Claude de verdade (gasta uma pergunta, uns US$ 0,02): abra `
 | Piper: primeiro som de uma frase de 12 palavras | 0,25 s | até 0,7 s |
 | De soltar a tecla ao primeiro som, com o Claude de verdade ("Qual é a capital do Paraná?") | 4,1 s | até 6 s |
 | O mesmo, com a janela de verdade ("Quais são os três maiores planetas...") | 4,0 s | até 6 s |
+| De soltar a tecla ao primeiro som, pergunta simples (revisão) | 1,95 s | até 6 s |
+| De soltar a tecla ao primeiro som, resposta com painel | 7,1 e 7,7 s (**passa da meta**) | até 6 s |
+| De soltar a tecla ao primeiro som, resposta com pesquisa na internet | 8,9 s (**passa da meta**) | até 6 s |
+| Duração da parte falada, resposta com painel (3 frases) | até 18 s | |
 | De soltar a tecla ao primeiro som, com o cérebro de teste | 0,95 s | |
 | Ligar tudo com `assistente-tela` | cerca de 25 s | |
 
-Quase todo o tempo até a resposta é o Claude pensando. Perguntas que pedem pesquisa na internet demoram mais.
+Quase todo o tempo até a resposta é o Claude pensando. Hoje a resposta inteira, com o painel, é gerada antes de a voz começar; por isso as respostas com painel ou pesquisa passam de 6 s. Melhoria planejada: receber a resposta do Claude aos poucos (streaming) e mandar a primeira frase para a voz assim que ela ficar pronta, e pedir frases faladas mais curtas.
 
 ### Limites desta etapa
 
