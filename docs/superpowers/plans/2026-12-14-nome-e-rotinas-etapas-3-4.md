@@ -900,7 +900,7 @@ Com o headset, depois de `assistente-tela`:
 
 1. A esfera fica mais apagada, com "dormindo" no topo e a legenda "Diga "Thyx" para me chamar, ou segure a barra de espaço.".
 2. Clique no nome, no topo da janela, e em **Calibrar**. Fale "Thyx" cinco vezes, com uma pausa entre elas. Anote o resultado ("Agora reconheço N de 5").
-3. Diga **"Thyx, que horas são?"**. A esfera fica verde ("ouvindo") ainda durante a frase, depois amarela, e ele responde a hora.
+3. Diga **"Thyx, que horas são?"**. No topo aparece "ouvindo o nome" e logo depois "pensando" (a esfera fica amarela), e ele responde a hora. Numa pergunta curta a esfera não chega a ficar verde; só numa frase mais longa ela fica verde ("ouvindo") enquanto você ainda fala.
 4. Diga só **"Thyx"**, espere a esfera ficar verde, e pergunte **"que dia é hoje?"**.
 5. Fale por um minuto com outra pessoa, ou deixe um vídeo tocando, sem dizer o nome. Ele não deve acordar. No topo aparece "ouvindo o nome" de vez em quando, e mais nada.
 6. Diga **"Thyx, me lembra de beber água daqui a dois minutos."** Ele confirma a hora. Dois minutos depois, fala o lembrete e mostra o cartão.
