@@ -369,7 +369,8 @@ Limites: no máximo 50 rotinas ativas; uma vigia confere no máximo a cada 30 mi
 
 O cérebro cuida da memória sozinho enquanto está ligado. Ele confere a cada hora o que está na hora de fazer.
 
-- **Limpeza semanal:** junta lembranças repetidas (as iguais sem chamar o Claude; as parecidas com uma chamada pequena, em que o Claude só escolhe qual fica). As juntadas continuam no histórico. Ele também reescreve o resumo "Sobre o usuário", que vai no começo de toda conversa. Só roda depois de 5 minutos sem mensagens.
+- **Limpeza semanal:** junta lembranças repetidas (as iguais sem chamar o Claude; as parecidas com uma chamada pequena, em que o Claude só escolhe qual fica). As juntadas continuam no histórico. Só roda depois de 5 minutos sem mensagens.
+- **Seu perfil:** o resumo "Sobre o usuário", que vai no começo de toda conversa, tem três partes: **Interesses**, **Jeito de pensar** (como você decide, o que valoriza, como gosta de aprender) e **Preferências**. Ao fim de cada conversa, o Organizador guarda o que ela mostrou sobre isso, e o perfil é reescrito na hora (uns US$ 0,005), não só na limpeza semanal. Pergunte "o que você sabe sobre mim?" para ver; "esquece isso" apaga o fato e o perfil se refaz sem ele.
 - **Juntar projetos:** peça "junta o projeto X com o Y". Ele mostra o que muda e só faz depois do seu Confirmar.
 - **Cópia de segurança diária**, criptografada, em `%OneDrive%\Assistente\backups\assistente-AAAA-MM-DD.db.enc`. Ficam as dos últimos 30 dias. As **fotos não entram** na cópia, só o banco.
 

@@ -94,11 +94,11 @@ def test_profile_secret_is_redacted(db, fake, llm):
     assert "abacaxi77" not in stored and REMOVED in stored
 
 
-def test_profile_is_cut_to_500_chars_and_deleted_without_general_facts(db, fake, llm):
+def test_profile_is_cut_to_900_chars_and_deleted_without_general_facts(db, fake, llm):
     fact = add_fact(db, "Gosta de café", None)
-    llm.returns(profile("x" * 900))
+    llm.returns(profile("x" * 1500))
     run_cleanup(db, llm, fake)
-    assert len(get_meta(db, "profile")) == 500
+    assert len(get_meta(db, "profile")) == 900
     forget_facts(db, [fact])
     run_cleanup(db, llm, fake)
     assert get_meta(db, "profile") is None
@@ -119,3 +119,12 @@ def test_never_touches_project_progress(db, fake, llm):
     add_fact(db, "x", pid)
     run_cleanup(db, llm, fake)
     assert tuple(db.execute("select last_point, next_step from projects").fetchone()) == ("a", "b")
+
+
+def test_profile_has_interests_way_of_thinking_and_preferences(db, fake, llm):
+    add_fact(db, "Gosta de entender o porquê das coisas", None)
+    llm.returns(profile("Interesses: x."))
+    run_cleanup(db, llm, fake)
+    prompts = llm.all_prompts.lower()
+    assert "interesses" in prompts and "jeito de pensar" in prompts and "preferências" in prompts
+    assert len(build_card(db, None)) <= 2400

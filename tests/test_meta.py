@@ -46,4 +46,4 @@ def test_card_starts_with_profile_and_stays_in_budget(db):
         create_project(db, f"Projeto {n} " + "x" * 50)
     card = build_card(db, None)
     assert card.startswith("Sobre o usuário: Mora em Curitiba.") and "Projetos:" in card and len(card) <= 2400
-    assert len(card.split("\n")[0]) <= len("Sobre o usuário: ") + 600
+    assert len(card.split("\n")[0]) <= len("Sobre o usuário: ") + 900

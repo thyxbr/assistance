@@ -26,7 +26,13 @@ NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 
 SYSTEM = """Você organiza a memória de um assistente pessoal. Recebe só as mensagens do usuário de uma conversa, numeradas por turno, e os fatos que a memória já tem sobre assuntos parecidos.
 
-Extraia fatos novos ou corrigidos sobre o usuário, seus projetos, peças, decisões e preferências:
+Extraia fatos novos ou corrigidos sobre o usuário, seus projetos, decisões e preferências.
+Guarde também, como fatos gerais (general true, topic "Jeito de pensar" ou "Interesses"), o que a conversa mostrar sobre:
+- o jeito de pensar dele: como decide, o que valoriza, como gosta de aprender, como prefere receber respostas;
+- os interesses dele: assuntos, hobbies, áreas de trabalho e ideias que o animam.
+Só guarde o que as mensagens mostram com clareza, nunca uma suposição.
+
+Para cada fato:
 - Um fato por item, curto, em português, na terceira pessoa ("Usa fonte de 5 V").
 - quote: um trecho copiado exatamente da mensagem daquele turno que prova o fato.
 - general: true se vale para tudo (preferências, onde mora); false se é do projeto da conversa.
@@ -169,7 +175,19 @@ def organize(
         db.execute(f"update conversations set organized_at = {NOW} where id = ?", (conversation_id,))
 
     backfill(db, embedder)
+    if any(target_project is None for _, target_project, _, _, _ in accepted):
+        _refresh_profile(db, llm)
     return len(accepted)
+
+
+def _refresh_profile(db: sqlite3.Connection, llm) -> None:
+    """A new general fact (who he is, how he thinks) updates the profile right away."""
+    from brain.cleanup import refresh_profile  # cleanup imports this module's helpers
+
+    try:
+        refresh_profile(db, llm)
+    except Exception:  # noqa: BLE001 - the facts are saved; the weekly cleanup tries again
+        log.warning("Could not refresh the profile after organizing", exc_info=True)
 
 
 def organize_pending(db: sqlite3.Connection, llm, embedder, *, min_similarity: float = 0.35) -> int:

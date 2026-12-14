@@ -280,7 +280,7 @@ def _projects_line(names: list[str], budget: int) -> str:
     return ("Projetos: " + ", ".join(kept) + f" e mais {rest} projetos")[:budget]
 
 
-PROFILE_LIMIT = 600
+PROFILE_LIMIT = 900
 
 
 def _profile_line(db: sqlite3.Connection) -> str:
