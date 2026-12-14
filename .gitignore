@@ -15,3 +15,5 @@ node_modules/
 *.onnx
 *.bin
 *.enc
+.claude/worktrees/
+.claude/settings.local.json
