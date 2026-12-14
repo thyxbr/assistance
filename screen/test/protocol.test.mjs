@@ -135,6 +135,13 @@ test('malformed fields do not break the state', () => {
   assert.equal(s.pending, null);
 });
 
+test('sending a photo forgets the old transcript', () => {
+  let s = reduce(connected(), { type: 'transcript', text: 'pergunta velha' });
+  s = reduce(s, { type: 'photo-sent' });
+  s = reduce(s, { type: 'state', state: 'thinking' });
+  assert.equal(s.caption, 'Um instante.');
+});
+
 test('local events clear the pending card, the photo request and the panel', () => {
   let s = reduce(connected(), { ...REPLY, pending: { id: 'p1', description: 'd' }, needs_photo: true });
   s = reduce(s, { type: 'pending-answered' });

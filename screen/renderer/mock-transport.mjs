@@ -28,6 +28,29 @@ const DEMO_SOURCES = [
   { title: 'Tabela de fontes 5 V', url: 'https://example.com/fontes' },
 ];
 
+const MOCK_PROJECTS = [
+  { id: 1, name: 'Eletrônica', goal: 'Aprender e montar os primeiros circuitos', last_point: 'Você terminou o LED com brilho variável.', next_step: 'Escolher a fonte para o servo.' },
+  { id: 2, name: 'Inglês', goal: 'Conversar melhor em viagens', last_point: 'Vocês praticaram pedidos em restaurante.', next_step: 'Treinar os sons de “ship” e “sheep”.' },
+  { id: 3, name: 'Casa', goal: 'Manutenção e compras', last_point: '', next_step: '' },
+];
+const MOCK_FACTS = [
+  { fact_id: 5, text: 'Gosta de explicação curta, com exemplo', project: 'Geral', date: '2026-12-01' },
+  { fact_id: 4, text: 'Usa fonte de 5 V na bancada', project: 'Eletrônica', date: '2026-12-03' },
+  { fact_id: 3, text: 'Troca os sons de “ship” e “sheep”', project: 'Inglês', date: '2026-12-05' },
+  { fact_id: 2, text: 'Filtro do ar trocado em novembro', project: 'Casa', date: '2026-11-20' },
+];
+
+/** Dados de exemplo no lugar do cérebro (só no modo simulado). */
+export async function mockBrainGet(path, params = {}) {
+  if (path === '/projects') return MOCK_PROJECTS;
+  if (path === '/usage') return { month_usd: 1.23, limit_usd: 20 };
+  if (path === '/facts') {
+    const q = String(params.q || '').toLowerCase();
+    return MOCK_FACTS.filter((f) => !q || `${f.text} ${f.project}`.toLowerCase().includes(q));
+  }
+  throw new Error('caminho não permitido');
+}
+
 function reply(text, extra = {}) {
   return {
     type: 'reply', text, project: null, panel: null, sources: [], pending: null,

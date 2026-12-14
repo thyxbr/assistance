@@ -1,10 +1,11 @@
 // Tela do assistente: junta a esfera, o áudio, o transporte, a tecla de falar e a legenda.
 import { createOrb, PHASE_COLORS } from './orb.mjs';
 import { createAudioMeter } from './audio.mjs';
-import { createMockTransport } from './mock-transport.mjs';
+import { createMockTransport, mockBrainGet } from './mock-transport.mjs';
 import { createTransport } from './transport.mjs';
 import { initialState, reduce } from './protocol.mjs';
 import { createPtt } from './ptt.mjs';
+import { createPanels } from './panels.mjs';
 
 const $ = (id) => document.getElementById(id);
 const api = window.assistente;
@@ -40,7 +41,9 @@ function dispatch(event) {
   state = next;
   if (before.phase !== state.phase) log(`estado: ${state.phase}`);
   render();
+  panels?.onState(before, state);
 }
+let panels = null;
 
 // ---- áudio e esfera ----
 const meter = createAudioMeter();
@@ -80,16 +83,20 @@ const isTyping = () => {
 };
 const ptt = createPtt({ send: (m) => transport.send(m), isTyping, isMuted: () => state.muted });
 
-function closePanel() {
-  // substituída pelo painel lateral (panels.mjs) quando ele existe
-  return false;
-}
-let panelApi = { isOpen: () => false, close: closePanel };
-export function setPanelApi(p) { panelApi = p; }
+// ---- painel lateral ----
+panels = createPanels({
+  app: $('app'),
+  dispatch,
+  getState: () => state,
+  transport,
+  brainGet: config.mock ? mockBrainGet : (path, params) => api.brainGet(path, params),
+  openExternal: (url) => api.openExternal(url),
+  log,
+});
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    if (panelApi.isOpen()) panelApi.close();
+    if (panels.isOpen()) panels.close();
     else if (state.phase === 'speaking') transport.send({ type: 'stop' });
     return;
   }
@@ -122,6 +129,3 @@ $('note').hidden = !config.mock;
 render();
 await meter.resume();
 transport.connect();
-
-export { dispatch, transport, config, log };
-export const getState = () => state;

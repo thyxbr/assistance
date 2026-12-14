@@ -2,7 +2,7 @@
 // e de alguns eventos locais. Puro: sem DOM, testado com node --test.
 //
 // Eventos locais: connected, disconnected, muted {muted}, pending-answered,
-// photo-answered, panel-closed. Tipos desconhecidos são ignorados.
+// photo-answered, photo-sent, panel-closed. Tipos desconhecidos são ignorados.
 
 export const CAPTIONS = {
   offline: 'Conectando ao assistente...',
@@ -136,6 +136,8 @@ export function reduce(state, event) {
       return { ...s, pending: null };
     case 'photo-answered':
       return { ...s, needsPhoto: false };
+    case 'photo-sent':
+      return { ...s, transcript: '' };
     default:
       return state;
   }
