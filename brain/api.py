@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from brain.chat import ChatEngine
 from brain.config import Config, get_api_key, load_config
-from brain.embeddings import Embedder, backfill
+from brain.embeddings import WARM_UP_TEXT, Embedder, backfill
 from brain.maintenance import run_due, status
 from brain.memory import end_conversation, start_conversation
 from brain.organizer import organize, organize_pending
@@ -84,6 +84,9 @@ def create_app(
 
     def startup_work() -> None:
         try:
+            # Load the embedding model with the long deadline before the first question,
+            # which only waits QUERY_TIMEOUT. Not database work, so outside the lock.
+            embedder.documents([WARM_UP_TEXT])
             with lock:
                 backfill(db, embedder)
             with lock:

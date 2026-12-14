@@ -67,3 +67,23 @@ def test_confirmation_result_reaches_the_conversation(client, auth, engine, acce
 def test_rejects_non_jpeg(client, auth):
     r = client.post("/conversations/1/messages", data={"text": "olha"}, files={"image": b"<html>"}, headers=auth)
     assert r.status_code == 415
+
+
+def test_startup_warms_the_embedding_model(db, tmp_path):
+    import time
+
+    class RecordingEmbedder(FakeEmbedder):
+        def __init__(self):
+            self.batches = []
+
+        def documents(self, texts):
+            self.batches.append(list(texts))
+            return super().documents(texts)
+
+    embedder = RecordingEmbedder()
+    config = load_config({"ASSISTENTE_DATA_DIR": str(tmp_path)})
+    with TestClient(create_app(config, db, ScriptedLLM(), embedder, TOKEN)):
+        deadline = time.monotonic() + 5
+        while ["aquecimento"] not in embedder.batches and time.monotonic() < deadline:
+            time.sleep(0.01)
+    assert embedder.batches[0] == ["aquecimento"]
