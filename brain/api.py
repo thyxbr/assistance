@@ -8,6 +8,7 @@ import secrets
 import sqlite3
 import sys
 import threading
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from pydantic import BaseModel
 from brain.chat import ChatEngine
 from brain.config import Config, get_api_key, load_config
 from brain.embeddings import Embedder, backfill
+from brain.maintenance import run_due, status
 from brain.memory import end_conversation, start_conversation
 from brain.organizer import organize, organize_pending
 from brain.projects import find_project, list_projects
@@ -28,6 +30,8 @@ log = logging.getLogger(__name__)
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 JPEG_MAGIC = b"\xff\xd8\xff"
 TOKEN_FILE = "token"
+MAINTENANCE_EVERY = 3600.0  # seconds between checks of what is due
+IDLE_BEFORE_CLEANUP = 300.0  # no message for 5 minutes
 
 
 class NewConversation(BaseModel):
@@ -36,6 +40,11 @@ class NewConversation(BaseModel):
 
 class Answer(BaseModel):
     accept: bool
+
+
+class MaintenanceRun(BaseModel):
+    backup: bool = True
+    cleanup: bool = False
 
 
 def load_or_create_token(data_dir: Path) -> str:
@@ -49,9 +58,24 @@ def load_or_create_token(data_dir: Path) -> str:
     return token
 
 
-def create_app(config: Config, db: sqlite3.Connection, llm, embedder, token: str) -> FastAPI:
+def create_app(
+    config: Config, db: sqlite3.Connection, llm, embedder, token: str, *, run_maintenance: bool = False
+) -> FastAPI:
+    """run_maintenance starts the hourly backup/cleanup thread. Only main() turns it on."""
     engine = ChatEngine(db, llm, embedder, config)
     lock = threading.Lock()  # one user of the database at a time
+    activity = {"at": None}  # time.monotonic() of the last message
+    stop = threading.Event()
+
+    def is_idle() -> bool:
+        return activity["at"] is None or time.monotonic() - activity["at"] >= IDLE_BEFORE_CLEANUP
+
+    def maintenance_once() -> None:
+        try:
+            with lock:
+                run_due(db, llm, embedder, config, idle=is_idle())
+        except Exception:
+            log.exception("Maintenance failed")
 
     def organize_one(conversation_id: int) -> None:
         with lock:
@@ -66,13 +90,25 @@ def create_app(config: Config, db: sqlite3.Connection, llm, embedder, token: str
         except Exception:
             log.exception("Startup work failed")
 
+    def background_work() -> None:
+        startup_work()
+        if run_maintenance:
+            maintenance_once()
+            while not stop.wait(MAINTENANCE_EVERY):
+                maintenance_once()
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        threading.Thread(target=startup_work, daemon=True).start()
+        thread = threading.Thread(target=background_work, daemon=True)
+        thread.start()
+        app.state.maintenance_thread = thread if run_maintenance else None
         yield
+        stop.set()
 
     app = FastAPI(title="Assistente", lifespan=lifespan)
     app.state.engine = engine
+    app.state.maintenance_thread = None
+    app.state.last_activity = lambda: activity["at"]
 
     def require_token(authorization: str = Header(default="")) -> None:
         scheme, _, given = authorization.partition(" ")
@@ -102,6 +138,7 @@ def create_app(config: Config, db: sqlite3.Connection, llm, embedder, token: str
 
     @app.post("/conversations/{conversation_id}/messages", dependencies=auth)
     def send_message(conversation_id: int, text: str = Form(...), image: UploadFile | None = File(default=None)):
+        activity["at"] = time.monotonic()
         image_bytes = None
         if image is not None:
             image_bytes = image.file.read(MAX_IMAGE_BYTES + 1)
@@ -112,6 +149,7 @@ def create_app(config: Config, db: sqlite3.Connection, llm, embedder, token: str
         with lock:
             conversation_or_404(conversation_id)
             reply = engine.send(conversation_id, text, image_bytes)
+        activity["at"] = time.monotonic()  # the reply can take a while
         return dataclasses.asdict(reply)
 
     @app.post("/conversations/{conversation_id}/end", status_code=202, dependencies=auth)
@@ -170,6 +208,19 @@ def create_app(config: Config, db: sqlite3.Connection, llm, embedder, token: str
         with lock:
             return {"month_usd": round(llm.month_cost(), 4), "limit_usd": config.monthly_limit_usd}
 
+    @app.get("/maintenance", dependencies=auth)
+    def maintenance_status():
+        with lock:
+            return status(db, config)
+
+    @app.post("/maintenance/run", dependencies=auth)
+    def maintenance_run(body: MaintenanceRun | None = Body(default=None)):
+        body = body or MaintenanceRun()
+        with lock:
+            return run_due(
+                db, llm, embedder, config, idle=True, force_backup=body.backup, force_cleanup=body.cleanup
+            )
+
     return app
 
 
@@ -191,6 +242,6 @@ def main() -> None:
     llm = LLM(anthropic.Anthropic(api_key=key), db, config.model, config.monthly_limit_usd)
     embedder = Embedder(config.ollama_url, config.embed_model)
     token = load_or_create_token(config.data_dir)
-    app = create_app(config, db, llm, embedder, token)
+    app = create_app(config, db, llm, embedder, token, run_maintenance=True)
     print(f"Cérebro rodando em http://127.0.0.1:{config.port}. Para parar, aperte Ctrl+C.")
     uvicorn.run(app, host="127.0.0.1", port=config.port, log_level="warning")
