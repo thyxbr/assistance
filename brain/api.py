@@ -124,7 +124,8 @@ def create_app(
 
     @app.get("/health")
     def health():
-        return {"ok": True, "embeddings": embedder.query("teste") is not None}
+        # "voice": this brain knows mode=voice (etapa 2); the launcher checks it
+        return {"ok": True, "embeddings": embedder.query("teste") is not None, "voice": True}
 
     @app.post("/conversations", dependencies=auth)
     def new_conversation(body: NewConversation | None = Body(default=None)):
@@ -249,5 +250,9 @@ def main() -> None:
     embedder = Embedder(config.ollama_url, config.embed_model)
     token = load_or_create_token(config.data_dir)
     app = create_app(config, db, llm, embedder, token, run_maintenance=True)
-    print(f"Cérebro rodando em http://127.0.0.1:{config.port}. Para parar, aperte Ctrl+C.")
+    print(f"Cérebro rodando em http://127.0.0.1:{config.port}. Para parar, aperte Ctrl+C.", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=config.port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

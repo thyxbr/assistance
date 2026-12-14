@@ -108,3 +108,7 @@ def test_split_voice_reply(raw, spoken, panel):
 def test_panel_only_reply_still_says_something():
     spoken, panel = split_voice_reply('<painel titulo="T">detalhe</painel>')
     assert spoken and panel == {"title": "T", "markdown": "detalhe"}
+
+
+def test_health_says_the_brain_knows_voice_mode(client):
+    assert client.get("/health").json()["voice"] is True

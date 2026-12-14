@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "assistente"
-version = "0.1.0"
-description = "Assistente pessoal: cérebro (etapa 1)"
+version = "0.2.0"
+description = "Assistente pessoal: cérebro, voz e tela (etapa 2)"
 requires-python = ">=3.12"
 dependencies = [
     "sqlite-vec",
@@ -16,17 +16,22 @@ dependencies = [
     "uvicorn",
     "python-multipart",
     "opencv-python-headless",
+    "cryptography",
 ]
 
 [project.scripts]
 assistente-cerebro = "brain.api:main"
 assistente = "cli.main:main"
+assistente-tela = "voice.launcher:main"
+assistente-voz = "voice.server:main"
+assistente-backup = "brain.backup:main"
 
 [project.optional-dependencies]
 dev = ["pytest"]
+voice = ["pipecat-ai[webrtc]", "piper-tts"]
 
 [tool.setuptools.packages.find]
-include = ["brain*", "cli*"]
+include = ["brain*", "cli*", "voice*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
