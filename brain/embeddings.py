@@ -16,10 +16,12 @@ class Embedder:
     def __init__(self, url: str, model: str):
         self.url = url.rstrip("/")
         self.model = model
+        # One client for every call: opening a new connection costs about 260 ms on Windows.
+        self._http = httpx.Client()
 
     def _embed(self, inputs: list[str], timeout: float) -> list[list[float]] | None:
         try:
-            response = httpx.post(
+            response = self._http.post(
                 f"{self.url}/api/embed",
                 json={"model": self.model, "input": inputs, "keep_alive": "30m"},
                 timeout=timeout,

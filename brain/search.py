@@ -81,8 +81,7 @@ def _filters(project_ids: list[int | None] | None, include_old: bool, since: str
     return where, params
 
 
-def _by_meaning(db, embedder, query, where, params, min_similarity) -> list[int]:
-    vector = embedder.query(query)
+def _by_meaning(db, embedder, vector, where, params, min_similarity) -> list[int]:
     if vector is None:
         return []
     sql = (
@@ -114,10 +113,10 @@ def _by_word(db, query, where, params) -> list[int]:
         return []
 
 
-def _run(db, embedder, query, project_ids, min_similarity, limit, since, until, include_old) -> list[Hit]:
+def _run(db, embedder, query, vector, project_ids, min_similarity, limit, since, until, include_old) -> list[Hit]:
     where, params = _filters(project_ids, include_old, since, until)
     scores: dict[int, float] = {}
-    for ranking in (_by_meaning(db, embedder, query, where, params, min_similarity), _by_word(db, query, where, params)):
+    for ranking in (_by_meaning(db, embedder, vector, where, params, min_similarity), _by_word(db, query, where, params)):
         for position, fact_id in enumerate(ranking, start=1):
             scores[fact_id] = scores.get(fact_id, 0.0) + 1.0 / (RRF_K + position)
     if not scores:
@@ -162,9 +161,10 @@ def search(
     scope="all": every project."""
     if scope not in ("auto", "all"):
         raise ValueError(f"Unknown scope: {scope}")
+    vector = embedder.query(query)  # once, even when the search widens to every project
     args = (min_similarity, limit, since, until, include_old)
     if scope == "auto" and project_id is not None:
-        hits = _run(db, embedder, query, [project_id, None], *args)
+        hits = _run(db, embedder, query, vector, [project_id, None], *args)
         if hits:
             return hits
-    return _run(db, embedder, query, None, *args)
+    return _run(db, embedder, query, vector, None, *args)
