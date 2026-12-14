@@ -74,24 +74,41 @@ def add_fact(
     source_url: str | None = None,
     turn_id: str | None = None,
 ) -> int:
+    with db:
+        return insert_fact(
+            db, text, project_id, topic_id=topic_id, origin=origin, source_url=source_url, turn_id=turn_id
+        )
+
+
+def insert_fact(
+    db: sqlite3.Connection,
+    text: str,
+    project_id: int | None,
+    *,
+    topic_id: int | None = None,
+    origin: str = "user",
+    source_url: str | None = None,
+    turn_id: str | None = None,
+) -> int:
+    """add_fact without committing, for callers that write several things in one transaction."""
     if origin not in ("user", "research"):
         raise ValueError(f"Unknown origin: {origin}")
-    with db:
-        cur = db.execute(
-            "insert into facts(project_id, topic_id, text, origin, source_url, turn_id) values (?, ?, ?, ?, ?, ?)",
-            (project_id, topic_id, redact(text), origin, source_url, turn_id),
-        )
+    cur = db.execute(
+        "insert into facts(project_id, topic_id, text, origin, source_url, turn_id) values (?, ?, ?, ?, ?, ?)",
+        (project_id, topic_id, redact(text), origin, source_url, turn_id),
+    )
     return cur.lastrowid
 
 
-def supersede_fact(db: sqlite3.Connection, old_id: int, new_id: int) -> None:
+def supersede_fact(db: sqlite3.Connection, old_id: int, new_id: int, *, commit: bool = True) -> None:
     """The old fact stops being valid when the new one starts. It stays in history."""
-    with db:
-        db.execute(
-            "update facts set valid_to = (select valid_from from facts where id = ?) "
-            "where id = ? and valid_to is null",
-            (new_id, old_id),
-        )
+    db.execute(
+        "update facts set valid_to = (select valid_from from facts where id = ?) "
+        "where id = ? and valid_to is null",
+        (new_id, old_id),
+    )
+    if commit:
+        db.commit()
 
 
 def forget_facts(db: sqlite3.Connection, fact_ids: list[int]) -> None:
