@@ -298,15 +298,16 @@ Com o `assistente-tela --sem-janela` aberto, também dá para conferir:
 | Ligar tudo com `assistente-tela` | cerca de 25 s | |
 | Nome sozinho ("Thyx."), voz do Piper, sem calibrar | 11 ou 12 de 12 (varia de uma rodada para outra) | |
 | Nome com pergunta ("Thyx, que horas são?") | 22 a 24 de 24 | 90% ou mais |
-| Cumprimento com nome ("Bom dia, Thyx. ...") | 11 ou 12 de 12 | |
+| Cumprimento com nome ("Bom dia, Thyx. ...") | 9 a 12 de 12 (varia de uma rodada para outra) | |
 | Falsos alarmes: 72 frases sem o nome ou com palavras parecidas ("Fix", "Tia", "Pix", "tique-taque", "o Thyx" no meio) e 4 ruídos | 0 | 0 |
-| Frases que começam com palavra de verdade aceita como grafia do nome ("Chiques demais...", "Tiques nervosos...") | acorda em 9 a 11 de 12 (custo conhecido, ver Limites) | |
+| Frases que começam com palavra de verdade aceita como grafia do nome ("Chiques demais...", "Tiques nervosos...") | acorda em 9 a 12 de 12 (custo conhecido, ver Limites) | |
 | Cada conferência do começo da fala no Whisper | 0,19 s em média | |
 | Peso da escuta contínua | servidor de voz: cerca de 13% de um núcleo com a janela aberta (10% com Mudo); Whisper: 0% em silêncio, cerca de 0,2 s de placa por fala conferida | |
 | Do fim de "Thyx, que horas são?" ao primeiro som da resposta (Claude de verdade) | 3,4 s | até 6 s |
 | Lembrete criado por voz para daqui a 1 minuto | falado entre 0 e 20 s depois da hora (o agendador confere a cada 15 s; a voz busca avisos a cada 5 s) | |
 | Gasto de um lembrete na hora do aviso | zero (não usa o Claude) | |
 | Gasto de uma tarefa com pesquisa ("resumo de uma frase sobre o tempo em Curitiba") | US$ 0,06 | |
+| Gasto de uma conferência de vigia com pesquisa | US$ 0,05 | |
 
 Os números do nome são com a voz sintética do Piper; a sua voz pode ser diferente, e a calibração existe para isso.
 
@@ -344,7 +345,7 @@ Para ver, pausar ou cancelar: botão **Rotinas** na janela, ou peça por voz ("q
 
 **Horário de silêncio.** Das 22:00 às 07:00 ele não fala avisos: eles vão direto para "Esperando você". Para mudar, peça: "Thyx, muda o horário de silêncio para 23:00 até 6:30" ou "desliga o horário de silêncio". Também dá para definir `ASSISTENTE_QUIET_HOURS` (o que você pedir por voz vale mais).
 
-**Limite diário.** Tarefas e vigias gastam no máximo **US$ 1 por dia** (conta só o que as rotinas gastam, pelo dia do seu relógio). No limite, elas param até o dia seguinte e aparece um aviso; os lembretes continuam funcionando. O limite do mês (US$ 90) também vale para elas.
+**Limite diário.** Tarefas e vigias gastam no máximo **US$ 1 por dia** (conta só o que as rotinas gastam, pelo dia do seu relógio). No limite, elas param até o dia seguinte e aparece um aviso; os lembretes continuam funcionando. O limite do mês (US$ 90) também vale para elas. Uma vigia a cada 30 minutos chega ao limite de US$ 1 em umas 10 horas; prefira intervalos de 2 horas ou mais.
 
 **Se uma rotina falhar três vezes seguidas** (internet fora, por exemplo), ela é pausada e aparece um aviso. Para voltar, clique em **Retomar** no painel Rotinas. Depois de uma falha, ele tenta de novo em 10 minutos.
 
