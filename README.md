@@ -300,7 +300,7 @@ Com o `assistente-tela --sem-janela` aberto, também dá para conferir:
 | Nome com pergunta ("Thyx, que horas são?") | 22 a 24 de 24 | 90% ou mais |
 | Cumprimento com nome ("Bom dia, Thyx. ...") | 11 ou 12 de 12 | |
 | Falsos alarmes: 72 frases sem o nome ou com palavras parecidas ("Fix", "Tia", "Pix", "tique-taque", "o Thyx" no meio) e 4 ruídos | 0 | 0 |
-| Frases que começam com palavra de verdade aceita como grafia do nome ("Chiques demais...", "Tiques nervosos...") | acorda em 11 de 12 (custo conhecido, ver Limites) | |
+| Frases que começam com palavra de verdade aceita como grafia do nome ("Chiques demais...", "Tiques nervosos...") | acorda em 9 a 11 de 12 (custo conhecido, ver Limites) | |
 | Cada conferência do começo da fala no Whisper | 0,19 s em média | |
 | Peso da escuta contínua | servidor de voz: cerca de 13% de um núcleo com a janela aberta (10% com Mudo); Whisper: 0% em silêncio, cerca de 0,2 s de placa por fala conferida | |
 | Do fim de "Thyx, que horas são?" ao primeiro som da resposta (Claude de verdade) | 3,4 s | até 6 s |
