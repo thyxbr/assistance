@@ -40,6 +40,7 @@ class Announcer:
         self._listener = listener
         self._task: asyncio.Task | None = None
         self._last_count: int | None = None
+        self._unconfirmed: dict[int, str] = {}  # notice id -> how, shown but not yet marked delivered
         self._lock = asyncio.Lock()  # one round at a time (the loop and on_connect)
 
     # -- life -----------------------------------------------------------------------------
@@ -79,6 +80,7 @@ class Announcer:
                 due = await self._brain.due_notices()
             except Exception:  # noqa: BLE001 - brain down or busy: try again later
                 return
+            due = await self._confirm_unconfirmed(due)
             if not due:
                 # the list also grows by itself (quiet hours, unclaimed notices): keep the badge right
                 await self._send_waiting_count()
@@ -117,8 +119,24 @@ class Announcer:
         if not await self._bridge.announce(notice):
             return
         spoke = await self._wait_until_spoken()
-        with contextlib.suppress(Exception):
-            await self._brain.notice_delivered(notice["id"], "voice" if spoke else "screen")
+        how = "voice" if spoke else "screen"
+        try:
+            await self._brain.notice_delivered(notice["id"], how)
+        except Exception:  # noqa: BLE001 - brain busy: mark it on a later round, never say it twice
+            self._unconfirmed[notice["id"]] = how
+
+    async def _confirm_unconfirmed(self, due: list[dict]) -> list[dict]:
+        """Retries marking the notices already shown; returns the due notices still to show."""
+        ids = {notice["id"] for notice in due}
+        shown = ids & set(self._unconfirmed)
+        for notice_id in list(self._unconfirmed):
+            if notice_id not in ids:  # marked some other way, or expired
+                del self._unconfirmed[notice_id]
+                continue
+            with contextlib.suppress(Exception):
+                await self._brain.notice_delivered(notice_id, self._unconfirmed[notice_id])
+                del self._unconfirmed[notice_id]
+        return [notice for notice in due if notice["id"] not in shown]
 
     async def _wait_until_spoken(self) -> bool:
         """Waits for the phase to come back to idle; True when the voice really played."""

@@ -162,6 +162,29 @@ def test_the_loop_delivers_them_one_after_the_other(brain):
     assert brain.delivered == [(5, "voice"), (6, "voice")]
 
 
+def test_a_spoken_notice_is_not_spoken_again_when_marking_it_fails(brain):
+    brain.due = [notice(5)]
+    real = brain.notice_delivered
+    failures = []
+
+    async def busy_once(notice_id, how):
+        if not failures:
+            failures.append(notice_id)
+            raise BrainError("O cérebro demorou demais para responder.")
+        await real(notice_id, how)
+
+    brain.notice_delivered = busy_once
+
+    async def action(announcer, session):
+        announcer.start()
+        await asyncio.sleep(1.0)
+        await announcer.stop()
+
+    down = run(brain, action, voice_reply(), settle=1.3)
+    assert spoken(down) == ["Lembrete: Hora de treinar."]
+    assert failures == [5] and brain.delivered == [(5, "voice")]
+
+
 def test_brain_down_is_ignored(brain):
     brain.due = [notice(5)]
     brain.down = True
