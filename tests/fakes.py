@@ -1,8 +1,54 @@
 """Test doubles that never touch the network."""
 
+from itertools import count
 from types import SimpleNamespace
 
+import anthropic
+import httpx2
+
 from brain.projects import normalize
+
+_ids = count(1)
+
+
+class ScriptedLLM:
+    """Fake brain.llm.LLM: returns scripted responses in order, then plain 'ok'."""
+
+    def __init__(self):
+        self.replies = []
+        self.params = []
+
+    @property
+    def calls(self):
+        return len(self.params)
+
+    def create(self, kind, **params):
+        self.params.append(params)
+        reply = self.replies.pop(0) if self.replies else "ok"
+        if isinstance(reply, Exception):
+            raise reply
+        if isinstance(reply, str):
+            return SimpleNamespace(
+                content=[SimpleNamespace(type="text", text=reply)], stop_reason="end_turn", usage=usage()
+            )
+        return reply
+
+    def month_cost(self):
+        return 0.0
+
+
+def tool(tool_name, /, **args):
+    """A Claude response that calls one tool."""
+    block = SimpleNamespace(type="tool_use", id=f"toolu_{next(_ids)}", name=tool_name, input=args)
+    return SimpleNamespace(content=[block], stop_reason="tool_use", usage=usage())
+
+
+def ConnectionFailure():
+    return anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
+
+
+def script(engine, *replies):
+    engine.llm.replies.extend(replies)
 
 
 def usage(input_tokens=0, output_tokens=0, cache_read=0, cache_write=0, searches=0):

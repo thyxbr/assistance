@@ -12,7 +12,15 @@ dependencies = [
     "keyring",
     "httpx",
     "anthropic",
+    "fastapi",
+    "uvicorn",
+    "python-multipart",
+    "opencv-python-headless",
 ]
+
+[project.scripts]
+assistente-cerebro = "brain.api:main"
+assistente = "cli.main:main"
 
 [project.optional-dependencies]
 dev = ["pytest"]

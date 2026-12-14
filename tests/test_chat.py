@@ -1,54 +1,12 @@
 import math
-from itertools import count
-from types import SimpleNamespace
 
-import anthropic
-import httpx2
 import pytest
-from fakes import FakeEmbedder, usage
+from fakes import ConnectionFailure, FakeEmbedder, ScriptedLLM, script, tool
 
 from brain.chat import ChatEngine
 from brain.config import load_config
 from brain.memory import add_fact, start_conversation
 from brain.projects import create_project, find_project
-
-_ids = count(1)
-
-
-class ScriptedLLM:
-    """Fake brain.llm.LLM: returns scripted responses in order, then plain 'ok'."""
-
-    def __init__(self):
-        self.replies = []
-        self.params = []
-
-    @property
-    def calls(self):
-        return len(self.params)
-
-    def create(self, kind, **params):
-        self.params.append(params)
-        reply = self.replies.pop(0) if self.replies else "ok"
-        if isinstance(reply, Exception):
-            raise reply
-        if isinstance(reply, str):
-            return SimpleNamespace(
-                content=[SimpleNamespace(type="text", text=reply)], stop_reason="end_turn", usage=usage()
-            )
-        return reply
-
-
-def tool(tool_name, /, **args):
-    block = SimpleNamespace(type="tool_use", id=f"toolu_{next(_ids)}", name=tool_name, input=args)
-    return SimpleNamespace(content=[block], stop_reason="tool_use", usage=usage())
-
-
-def ConnectionFailure():
-    return anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
-
-
-def script(engine, *replies):
-    engine.llm.replies.extend(replies)
 
 
 def tokens(text):
