@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob: mediastream:; connect-src 'none'; font-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Assistente</title>
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="app.mjs"></script>
+</head>
+<body>
+<main id="app">
+<canvas id="orb" aria-hidden="true"></canvas>
+<h1><span id="name">Assistente</span> <b id="st">conectando</b><span id="pj">Conversa geral</span></h1>
+<nav class="side l" aria-label="Consultas">
+<button type="button" data-p="pro" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5.5A1.5 1.5 0 014.5 4H9l2 3h8.5A1.5 1.5 0 0121 8.5v9a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 17.5z"/></svg>Projetos</button>
+<button type="button" data-p="mem" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 7l7-.8M7.2 9.2l3.6 6.6M16.8 8.2l-3.7 7.5"/></svg>Memórias</button>
+<button type="button" data-p="con" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-5 4v-4H4z"/><path d="M8 9h8M8 12h5"/></svg>Conversas</button>
+<button type="button" data-p="eqp" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 19c0-3.5 2.5-5.5 6-5.5s6 2 6 5.5M15.5 5a3.2 3.2 0 010 6M17.5 14c2.2.6 3.5 2.3 3.5 5"/></svg>Tarefas</button>
+</nav>
+<nav class="side r" aria-label="Controles">
+<button type="button" data-p="rot" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>Rotinas</button>
+<button type="button" data-p="nav" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9.5h18M6 7.3h.01M8.5 7.3h.01"/></svg>Navegador</button>
+<button type="button" data-p="cam" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg>Câmera</button>
+<button type="button" id="mic" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/><path id="cut" d="M4 4l16 16" hidden/></svg><span>Mudo</span></button>
+</nav>
+<div class="foot" id="foot">
+<p id="cap" aria-live="polite">Conectando ao assistente...</p>
+<p class="note" id="note" hidden>Modo simulado: voz e respostas de exemplo, sem servidor.</p>
+</div>
+<section id="pane" aria-label="Painel" aria-hidden="true"><div class="bar"><h2 id="pt"></h2><button type="button" id="close">Fechar</button></div><div id="body"></div></section>
+<audio id="voice" autoplay></audio>
+</main>
+</body>
+</html>

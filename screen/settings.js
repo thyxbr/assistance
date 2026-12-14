@@ -1,0 +1,78 @@
+'use strict';
+// Pure settings helpers for the Electron main process. No Electron imports here,
+// so the logic is testable with `node --test screen/test`.
+
+const path = require('node:path');
+
+const ALLOWED_BRAIN_PATHS = ['/projects', '/facts', '/usage'];
+
+function stripSlash(url) {
+  return String(url).replace(/\/+$/, '');
+}
+
+function httpUrlOr(value, fallback) {
+  if (!value) return fallback;
+  try {
+    const u = new URL(value);
+    if (u.protocol === 'http:' || u.protocol === 'https:') return stripSlash(value);
+  } catch { /* fall through */ }
+  return fallback;
+}
+
+/**
+ * Build the screen settings from an environment object.
+ * readFile(path) -> string is used only when ASSISTENTE_TOKEN is not set.
+ */
+function loadSettings(env, readFile) {
+  const localAppData = env.LOCALAPPDATA || '';
+  const dataDir = env.ASSISTENTE_DATA_DIR || path.join(localAppData, 'Assistente');
+  let token = (env.ASSISTENTE_TOKEN || '').trim();
+  if (!token) {
+    try {
+      token = String(readFile(path.join(dataDir, 'token'))).trim();
+    } catch {
+      token = '';
+    }
+  }
+  const selftest = env.ASSISTENTE_SCREEN_SELFTEST || null;
+  const delay = Number.parseInt(env.ASSISTENTE_SCREEN_SELFTEST_DELAY_MS || '', 10);
+  return {
+    voiceUrl: httpUrlOr(env.ASSISTENTE_VOICE_URL, 'http://127.0.0.1:8766'),
+    brainUrl: httpUrlOr(env.ASSISTENTE_URL, 'http://127.0.0.1:8765'),
+    token,
+    dataDir,
+    userDataDir: path.join(dataDir, 'electron-data'),
+    logPath: path.join(dataDir, 'logs', 'screen.log'),
+    assistantName: (env.ASSISTENTE_ASSISTANT_NAME || '').trim() || 'Assistente',
+    mock: env.ASSISTENTE_SCREEN_MOCK === '1' || Boolean(selftest),
+    selftest,
+    selftestDelayMs: Number.isFinite(delay) && delay >= 0 ? delay : 3000,
+  };
+}
+
+function isAllowedBrainPath(p) {
+  return typeof p === 'string' && ALLOWED_BRAIN_PATHS.includes(p);
+}
+
+function isSafeLink(url) {
+  if (typeof url !== 'string') return false;
+  try {
+    const u = new URL(url);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/** URL for a read-only brain GET; only string query values are kept. */
+function brainUrlFor(brainUrl, p, params) {
+  if (!isAllowedBrainPath(p)) throw new Error('Caminho do cérebro não permitido.');
+  const query = new URLSearchParams();
+  for (const [k, v] of Object.entries(params || {})) {
+    if (typeof v === 'string') query.append(k, v.slice(0, 500));
+  }
+  const qs = query.toString();
+  return stripSlash(brainUrl) + p + (qs ? '?' + qs : '');
+}
+
+module.exports = { loadSettings, isAllowedBrainPath, isSafeLink, brainUrlFor };
