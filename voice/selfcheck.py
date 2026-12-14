@@ -8,6 +8,14 @@ to the first sound of the answer.
   python -m voice.selfcheck                 voice server started here, with a canned brain (no cost)
   python -m voice.selfcheck --real-brain    the running voice server (assistente-tela or assistente-voz)
                                             and the real brain: one real question to Claude
+  python -m voice.selfcheck --wake          the running voice server, WITHOUT the key: plays
+                                            "Thyx, que horas são?" and expects the name to wake it
+                                            (one real question to Claude)
+  python -m voice.selfcheck --reminder      the running voice server: a reminder due in 1 minute is
+                                            written in the brain's database (no Claude) and must be
+                                            announced by voice
+  python -m voice.selfcheck --sem-nome      the running voice server: 30 s of sentences without the
+                                            name; nothing may wake it (no cost)
 """
 
 from __future__ import annotations
@@ -28,6 +36,17 @@ import httpx
 import numpy as np
 
 QUESTION = "Que dia é hoje?"
+WAKE_QUESTION = "Thyx, que horas são?"
+NO_NAME_SENTENCES = (
+    "Eu acho que vai chover amanhã à tarde.",
+    "Ontem eu falei com o Thyx sobre o jogo.",
+    "Aquele relógio faz tique-taque a noite inteira.",
+    "Que horas são agora?",
+    "Fix, que horas são?",
+    "Tia, me passa o sal, por favor.",
+    "Esse lugar é chique demais.",
+    "Vou ao mercado comprar pão e leite.",
+)
 LOUD_RMS = 300.0  # 16-bit sample units
 RATE = 48000
 FRAME_SECS = 0.02
@@ -127,8 +146,15 @@ def _make_track():
     return MicTrack()
 
 
-async def converse(voice_url: str, token: str, question_pcm: bytes, timeout: float = 90.0) -> dict:
-    """Connect like the screen, ask one question, and measure what comes back."""
+async def converse(
+    voice_url: str, token: str, question_pcm: bytes, timeout: float = 90.0, *, key: bool = True,
+    announcement_secs: float = 0.0, expect_reply: bool = True,
+) -> dict:
+    """Connect like the screen, ask one question, and measure what comes back.
+
+    key=False: no push-to-talk; the question must start with the name and the time is counted
+    from the end of the speech. announcement_secs: after the reply, wait this long for an
+    {"type": "announcement"} and its voice."""
     from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 
     result = {"messages": [], "first_sound_after_release": None, "loud_frames": 0, "error": None}
@@ -212,24 +238,42 @@ async def converse(voice_url: str, token: str, question_pcm: bytes, timeout: flo
         tasks.append(asyncio.ensure_future(ping()))
         if not await wait_for(lambda m: m.get("type") == "state" and m.get("state") == "idle", 15):
             raise RuntimeError("o servidor não mandou 'hello' e 'idle' depois de conectar")
+        if not key and not await wait_for(lambda m: m.get("type") == "wake" and m.get("state") == "waiting", 15):
+            raise RuntimeError("o servidor não está esperando o nome (mensagem wake com state waiting)")
 
-        asked = len(result["messages"])
-        send({"type": "ptt", "state": "down"})
-        mic.play(question_pcm)
-        while mic.playing:
-            await asyncio.sleep(0.05)
-        await asyncio.sleep(HOLD_EXTRA_SECS)
-        send({"type": "ptt", "state": "up"})
-        released_at["t"] = time.monotonic()
+        if expect_reply:
+            asked = len(result["messages"])
+            if key:
+                send({"type": "ptt", "state": "down"})
+            mic.play(question_pcm)
+            while mic.playing:
+                await asyncio.sleep(0.05)
+            if key:
+                await asyncio.sleep(HOLD_EXTRA_SECS)
+                send({"type": "ptt", "state": "up"})
+            released_at["t"] = time.monotonic()
 
-        reply = await wait_for(lambda m: m.get("type") in ("reply", "notice"), timeout, asked)
-        if reply is None or reply.get("type") == "notice":
-            raise RuntimeError(f"sem resposta: {reply}")
-        if not await wait_for(lambda m: m.get("state") == "speaking", 30, asked):
-            raise RuntimeError("a voz não começou a falar")
-        spoke = next(i for i, m in enumerate(result["messages"]) if i >= asked and m.get("state") == "speaking")
-        if not await wait_for(lambda m: m.get("state") == "idle", timeout, spoke):
-            raise RuntimeError("a fala não terminou")
+            reply = await wait_for(lambda m: m.get("type") in ("reply", "notice"), timeout, asked)
+            if reply is None or reply.get("type") == "notice":
+                raise RuntimeError(f"sem resposta: {reply}")
+            if not await wait_for(lambda m: m.get("state") == "speaking", 30, asked):
+                raise RuntimeError("a voz não começou a falar")
+            spoke = next(i for i, m in enumerate(result["messages"]) if i >= asked and m.get("state") == "speaking")
+            if not await wait_for(lambda m: m.get("state") == "idle", timeout, spoke):
+                raise RuntimeError("a fala não terminou")
+        if announcement_secs:
+            before = len(result["messages"])
+            sounds = result["loud_frames"]
+            announced = await wait_for(lambda m: m.get("type") == "announcement", announcement_secs, before)
+            if announced is None:
+                raise RuntimeError(f"nenhum aviso chegou em {announcement_secs:.0f} s")
+            released_at["t"] = released_at["t"] or time.monotonic()
+            at = next(i for i, m in enumerate(result["messages"]) if m is announced)
+            if not await wait_for(lambda m: m.get("state") == "speaking", 30, at):
+                raise RuntimeError("o aviso chegou, mas não foi falado")
+            if not await wait_for(lambda m: m.get("state") == "idle", 60, at + 1):
+                raise RuntimeError("a fala do aviso não terminou")
+            result["announcement_sound_frames"] = result["loud_frames"] - sounds
         await asyncio.sleep(0.3)
     except Exception as e:  # noqa: BLE001
         result["error"] = f"{type(e).__name__}: {e}"
@@ -270,7 +314,7 @@ async def _run_local(settings, question_pcm: bytes) -> dict:
     return result
 
 
-def _report(result: dict, question: str) -> bool:
+def _report(result: dict, question: str, *, wake: bool = False) -> bool:
     types = [m.get("type") for m in result["messages"]]
     transcript = next((m["text"] for m in result["messages"] if m.get("type") == "transcript"), None)
     reply = next((m for m in result["messages"] if m.get("type") == "reply"), None)
@@ -287,12 +331,145 @@ def _report(result: dict, question: str) -> bool:
     first = result["first_sound_after_release"]
     print(f"Quadros de áudio audível: {result['loud_frames']}")
     if first is not None:
-        print(f"Tempo entre soltar a tecla e o primeiro som: {first:.2f} s")
+        moment = "o fim da fala" if wake else "soltar a tecla"
+        print(f"Tempo entre {moment} e o primeiro som: {first:.2f} s")
     if result["error"]:
         print(f"Erro: {result['error']}")
     ok = bool(transcript) and reply is not None and bool(reply.get("text")) and first is not None and not result["error"]
+    if wake:
+        from voice.wake import match_wake, variants_for
+
+        woke = any(m.get("type") == "state" and m.get("state") == "listening" for m in result["messages"])
+        print(f"Acordou pelo nome (estado listening): {'sim' if woke else 'não'}")
+        name_left = bool(transcript) and match_wake(transcript, variants_for("Thyx")).matched
+        if name_left:
+            print("A transcrição ainda começa com o nome.")
+        ok = ok and woke and not name_left
     print("RESULTADO: " + ("tudo certo." if ok else "falhou."))
     return ok
+
+
+async def listen_only(voice_url: str, token: str, pcm: bytes) -> dict:
+    """Connect like the screen and play speech without the key; collect what comes back."""
+    from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+
+    result = {"messages": [], "error": None}
+    pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+    mic = _make_track()
+    pc.addTrack(mic)
+    channel = pc.createDataChannel("assistente", ordered=True)
+    opened = asyncio.Event()
+
+    @channel.on("open")
+    def on_open():
+        opened.set()
+
+    @channel.on("message")
+    def on_message(data):
+        if isinstance(data, str):
+            try:
+                result["messages"].append(json.loads(data))
+            except ValueError:
+                pass
+
+    @pc.on("track")
+    def on_track(track):
+        async def drain():
+            while True:
+                try:
+                    await track.recv()
+                except Exception:  # noqa: BLE001
+                    return
+        asyncio.ensure_future(drain())
+
+    try:
+        await pc.setLocalDescription(await pc.createOffer())
+        async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
+            r = await client.post(voice_url + "/api/offer", json={"sdp": pc.localDescription.sdp, "type": "offer"},
+                                  headers={"Authorization": f"Bearer {token}"})
+            r.raise_for_status()
+            answer = r.json()
+        await pc.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type=answer["type"]))
+        await asyncio.wait_for(opened.wait(), 15)
+        deadline = time.monotonic() + 15
+        while not any(m.get("type") == "wake" and m.get("state") == "waiting" for m in result["messages"]):
+            if time.monotonic() > deadline:
+                raise RuntimeError("o servidor não está esperando o nome")
+            await asyncio.sleep(0.1)
+        result["start"] = len(result["messages"])
+        mic.play(pcm)
+        while mic.playing:
+            await asyncio.sleep(0.1)
+        await asyncio.sleep(3.0)  # the last sentence's check
+    except Exception as e:  # noqa: BLE001
+        result["error"] = f"{type(e).__name__}: {e}"
+    finally:
+        await pc.close()
+    return result
+
+
+def _report_no_name(result: dict, seconds: float) -> bool:
+    after = result["messages"][result.get("start", 0):]
+    heard = sum(1 for m in after if m.get("type") == "wake" and m.get("state") == "hearing")
+    bad = [m for m in after if m.get("type") in ("transcript", "reply") or
+           (m.get("type") == "state" and m.get("state") != "idle")]
+    print(f"Áudio sem o nome tocado: {seconds:.0f} s ({len(NO_NAME_SENTENCES)} frases, repetidas)")
+    print(f"Vezes em que ele conferiu uma fala (ouvindo o nome): {heard}")
+    print(f"Mensagens que não deviam chegar (transcrição, resposta, mudança de estado): {len(bad)}")
+    if result["error"]:
+        print(f"Erro: {result['error']}")
+    ok = not bad and not result["error"] and heard > 0
+    print("RESULTADO: " + ("tudo certo, não acordou." if ok else "falhou."))
+    return ok
+
+
+def _add_test_reminder(data_dir: Path, minutes: int = 1) -> tuple[int, str]:
+    from datetime import datetime, timedelta
+
+    from brain import routines
+    from brain.db import connect
+
+    now = datetime.now()
+    db = connect(data_dir)
+    try:
+        schedule = routines.parse_schedule({"in_minutes": minutes}, "reminder", now)
+        text = "Teste do lembrete: hora de beber água."
+        routine_id = routines.create_routine(db, "reminder", "Teste", text, schedule, now=now)
+    finally:
+        db.close()
+    return routine_id, schedule.at.strftime("%H:%M:%S")
+
+
+def _report_reminder(result: dict, due: str) -> bool:
+    announcement = next((m for m in result["messages"] if m.get("type") == "announcement"), None)
+    print(f"Lembrete marcado para: {due}")
+    if announcement:
+        print(f"Aviso recebido: {announcement.get('text')!r} (tipo {announcement.get('kind')}, falado: {announcement.get('spoken')})")
+    print(f"Quadros de áudio audível no aviso: {result.get('announcement_sound_frames', 0)}")
+    if result["error"]:
+        print(f"Erro: {result['error']}")
+    ok = announcement is not None and result.get("announcement_sound_frames", 0) > 0 and not result["error"]
+    print("RESULTADO: " + ("tudo certo." if ok else "falhou."))
+    return ok
+
+
+async def wait_for_announcement(voice_url: str, token: str, seconds: float) -> dict:
+    """Connect like the screen (no question) and wait for a spoken announcement."""
+    result = await converse(voice_url, token, b"", key=False, announcement_secs=seconds, expect_reply=False)
+    return result
+
+
+def _running_voice_server(settings) -> bool:
+    if not settings.token:
+        print("Não achei o token do cérebro.")
+        return False
+    try:
+        health = httpx.get(settings.voice_url + "/health", timeout=5, trust_env=False).json()
+    except httpx.HTTPError:
+        print(f"O servidor de voz não respondeu em {settings.voice_url}. Abra antes: assistente-tela --sem-janela")
+        return False
+    print(f"Servidor de voz: {health}")
+    return True
 
 
 def main(argv=None) -> int:
@@ -303,29 +480,60 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Conversa de teste com o servidor de voz, sem microfone.")
     parser.add_argument("--real-brain", action="store_true",
                         help="usa o servidor de voz que já está rodando e o cérebro de verdade (gasta uma pergunta)")
-    parser.add_argument("--pergunta", default=QUESTION, help=f"frase falada (padrão: {QUESTION!r})")
+    parser.add_argument("--wake", action="store_true",
+                        help="sem a tecla: a frase começa com o nome (servidor rodando e cérebro de verdade)")
+    parser.add_argument("--reminder", action="store_true",
+                        help="grava um lembrete para daqui a 1 minuto e espera o aviso falado (sem gasto)")
+    parser.add_argument("--sem-nome", action="store_true",
+                        help="30 s de frases sem o nome: não pode acordar (sem gasto)")
+    parser.add_argument("--esperar-aviso", type=float, default=0.0, metavar="SEGUNDOS",
+                        help="com --wake: depois da resposta, espera um aviso falado (ex.: um lembrete pedido na frase)")
+    parser.add_argument("--pergunta", default=None, help=f"frase falada (padrão: {QUESTION!r}; com --wake: {WAKE_QUESTION!r})")
     args = parser.parse_args(argv)
+    if args.pergunta is None:
+        args.pergunta = WAKE_QUESTION if args.wake else QUESTION
 
     settings = load_voice_settings()
     if not voice_ready(settings.data_dir, settings.piper_voice):
         print(f"A voz do Piper não está instalada. {INSTALL_VOICE_HINT}")
         return 1
+
+    if args.reminder:
+        if not _running_voice_server(settings):
+            return 1
+        routine_id, due = _add_test_reminder(settings.data_dir)
+        print(f"Lembrete de teste {routine_id} gravado no banco de {settings.data_dir}.", flush=True)
+        result = asyncio.run(wait_for_announcement(settings.voice_url, settings.token, 120))
+        return 0 if _report_reminder(result, due) else 1
+
+    if args.sem_nome:
+        if not _running_voice_server(settings):
+            return 1
+        parts = []
+        for index, sentence in enumerate(NO_NAME_SENTENCES):
+            path = settings.data_dir / "tmp" / f"selfcheck-sem-nome-{index}.wav"
+            synthesize_wav(sentence, settings.data_dir, path, voice=settings.piper_voice)
+            parts.append(_read_wav_48k(path) + bytes(int(RATE * 1.5) * 2))  # 1.5 s of silence between
+        pcm = b""
+        while len(pcm) < RATE * 2 * 30:
+            pcm += b"".join(parts)
+        result = asyncio.run(listen_only(settings.voice_url, settings.token, pcm))
+        return 0 if _report_no_name(result, len(pcm) / (RATE * 2)) else 1
+
     wav_path = settings.data_dir / "tmp" / "selfcheck-pergunta.wav"
     synthesize_wav(args.pergunta, settings.data_dir, wav_path, voice=settings.piper_voice)
     pcm = _read_wav_48k(wav_path)
 
-    if args.real_brain:
-        if not settings.token:
-            print("Não achei o token do cérebro.")
+    if args.real_brain or args.wake:
+        if not _running_voice_server(settings):
             return 1
-        try:
-            health = httpx.get(settings.voice_url + "/health", timeout=5, trust_env=False).json()
-        except httpx.HTTPError:
-            print(f"O servidor de voz não respondeu em {settings.voice_url}. Abra antes: assistente-tela --sem-janela")
-            return 1
-        print(f"Servidor de voz: {health}")
-        result = asyncio.run(converse(settings.voice_url, settings.token, pcm))
-        return 0 if _report(result, args.pergunta) else 1
+        pcm = bytes(int(RATE * 0.5) * 2) + pcm  # half a second of room before speaking, like a person
+        result = asyncio.run(converse(settings.voice_url, settings.token, pcm, key=not args.wake,
+                                      announcement_secs=args.esperar_aviso))
+        ok = _report(result, args.pergunta, wake=args.wake)
+        if args.esperar_aviso:
+            ok = _report_reminder(result, "pedido na frase") and ok
+        return 0 if ok else 1
 
     whisper = None
     from voice.server import whisper_health

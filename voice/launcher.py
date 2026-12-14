@@ -222,16 +222,37 @@ class Launcher:
             self.children[name].stop(self.grace)
 
 
+def brain_problem(health) -> str | None:
+    """What is wrong with a brain that is already running (its /health), or None.
+    It must know the voice mode (etapa 2) and the routines (etapa 4)."""
+    if not isinstance(health, dict) or health.get("voice") is not True:
+        missing = "sem o modo de voz"
+    elif health.get("routines") is not True:
+        missing = "sem as rotinas e lembretes"
+    else:
+        return None
+    return (f"O cérebro que já está ligado é de uma versão antiga, {missing}. "
+            "Feche a janela dele (Ctrl+C) e rode assistente-tela de novo.")
+
+
 def brain_reuse_check(health_url: str) -> str | None:
-    """A brain that is already running must know the voice mode (etapa 2)."""
     try:
         health = httpx.get(health_url, timeout=5, trust_env=False).json()
     except (httpx.HTTPError, ValueError):
         health = {}
-    if isinstance(health, dict) and health.get("voice") is True:
-        return None
-    return ("O cérebro que já está ligado é de uma versão antiga, sem o modo de voz. "
-            "Feche a janela dele (Ctrl+C) e rode assistente-tela de novo.")
+    return brain_problem(health)
+
+
+def ready_message(settings: VoiceSettings, *, window: bool) -> str:
+    if not window:
+        return f"Pronto. Servidor de voz em {settings.voice_url}. Para encerrar, aperte Ctrl+C."
+    from voice.wake_config import load_wake_settings
+
+    if load_wake_settings(settings.data_dir, settings.assistant_name).enabled:
+        how = f'Diga "{settings.assistant_name}" ou segure a barra de espaço na janela para falar.'
+    else:
+        how = "Segure a barra de espaço na janela para falar."
+    return f"Pronto. {how} Para encerrar, feche a janela."
 
 
 def _warm_up_whisper(url: str) -> None:
@@ -347,10 +368,7 @@ def main(argv=None) -> int:
     except KeyboardInterrupt:
         print("Cancelado.")
         return 1
-    if args.sem_janela:
-        print(f"Pronto. Servidor de voz em {settings.voice_url}. Para encerrar, aperte Ctrl+C.", flush=True)
-    else:
-        print("Pronto. Segure a barra de espaço na janela para falar. Para encerrar, feche a janela.", flush=True)
+    print(ready_message(settings, window=not args.sem_janela), flush=True)
     try:
         launcher.wait()
     except KeyboardInterrupt:

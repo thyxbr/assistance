@@ -268,3 +268,23 @@ def test_missing_pipecat_is_reported(tmp_path, fake_keyring, monkeypatch):
                         lambda name, *a: None if name == "pipecat" else real(name, *a))
     hint = [p for p in missing_parts(settings_in(tmp_path)) if "Pipecat" in p]
     assert hint and ".[dev,voice]" in hint[0]
+
+
+def test_running_brain_must_know_routines():
+    from voice.launcher import brain_problem
+
+    assert brain_problem({"ok": True, "voice": True, "routines": True}) is None
+    without_routines = brain_problem({"ok": True, "voice": True})
+    assert "versão antiga" in without_routines and "rotinas" in without_routines and "de novo" in without_routines
+    assert "modo de voz" in brain_problem({"ok": True, "embeddings": True})
+    assert brain_problem("não é json") is not None
+
+
+def test_final_line_says_the_name():
+    from voice.launcher import ready_message
+
+    s = load_voice_settings({"ASSISTENTE_DATA_DIR": "x"})
+    assert ready_message(s, window=True) == (
+        'Pronto. Diga "Thyx" ou segure a barra de espaço na janela para falar. Para encerrar, feche a janela.'
+    )
+    assert "Ctrl+C" in ready_message(s, window=False)
