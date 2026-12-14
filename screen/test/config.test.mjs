@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadSettings, isAllowedBrainPath, isSafeLink, brainUrlFor } from '../settings.js';
+import { loadSettings, isAllowedBrainPath, isSafeLink, brainUrlFor, isProcessAlive } from '../settings.js';
 
 test('settings come from the environment with local defaults', () => {
   const s = loadSettings({ LOCALAPPDATA: 'C:/x' }, () => 'tok\n');
@@ -65,4 +65,21 @@ test('brain urls keep only string query values', () => {
   const url = brainUrlFor('http://127.0.0.1:8765', '/facts', { q: 'fonte 5 V', x: { y: 1 } });
   assert.equal(url, 'http://127.0.0.1:8765/facts?q=fonte+5+V');
   assert.throws(() => brainUrlFor('http://127.0.0.1:8765', '/pending/1', {}));
+});
+
+test('launcher pid comes from the environment when it is a positive integer', () => {
+  assert.equal(loadSettings({ LOCALAPPDATA: 'C:/x', ASSISTENTE_LAUNCHER_PID: '4242' }, () => 't').launcherPid, 4242);
+  assert.equal(loadSettings({ LOCALAPPDATA: 'C:/x' }, () => 't').launcherPid, null);
+  assert.equal(loadSettings({ LOCALAPPDATA: 'C:/x', ASSISTENTE_LAUNCHER_PID: 'abc' }, () => 't').launcherPid, null);
+  assert.equal(loadSettings({ LOCALAPPDATA: 'C:/x', ASSISTENTE_LAUNCHER_PID: '0' }, () => 't').launcherPid, null);
+});
+
+test('isProcessAlive asks with signal 0 and treats EPERM as alive', () => {
+  const calls = [];
+  assert.equal(isProcessAlive(7, (pid, sig) => { calls.push([pid, sig]); return true; }), true);
+  assert.deepEqual(calls, [[7, 0]]);
+  const fail = (code) => () => { const e = new Error(code); e.code = code; throw e; };
+  assert.equal(isProcessAlive(7, fail('ESRCH')), false);
+  assert.equal(isProcessAlive(7, fail('EPERM')), true);
+  assert.equal(isProcessAlive(process.pid), true);
 });

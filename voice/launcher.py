@@ -245,6 +245,8 @@ def screen_env(settings: VoiceSettings, *, mock: bool = False) -> dict[str, str]
         "ASSISTENTE_ASSISTANT_NAME": settings.assistant_name,
         "ASSISTENTE_SCREEN_MOCK": "1" if mock else "",
         "ASSISTENTE_SCREEN_SELFTEST": "",
+        # The window closes itself when this process is gone (its terminal was closed).
+        "ASSISTENTE_LAUNCHER_PID": str(os.getpid()),
     }
 
 

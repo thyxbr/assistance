@@ -36,6 +36,7 @@ function loadSettings(env, readFile) {
   }
   const selftest = env.ASSISTENTE_SCREEN_SELFTEST || null;
   const delay = Number.parseInt(env.ASSISTENTE_SCREEN_SELFTEST_DELAY_MS || '', 10);
+  const launcherPid = /^\d+$/.test(env.ASSISTENTE_LAUNCHER_PID || '') ? Number(env.ASSISTENTE_LAUNCHER_PID) : 0;
   return {
     voiceUrl: httpUrlOr(env.ASSISTENTE_VOICE_URL, 'http://127.0.0.1:8766'),
     brainUrl: httpUrlOr(env.ASSISTENTE_URL, 'http://127.0.0.1:8765'),
@@ -47,6 +48,8 @@ function loadSettings(env, readFile) {
     mock: env.ASSISTENTE_SCREEN_MOCK === '1' || Boolean(selftest),
     selftest,
     selftestDelayMs: Number.isFinite(delay) && delay >= 0 ? delay : 3000,
+    // assistente-tela's process: when it is gone (its terminal was closed), the window closes too
+    launcherPid: launcherPid > 0 ? launcherPid : null,
   };
 }
 
@@ -75,4 +78,14 @@ function brainUrlFor(brainUrl, p, params) {
   return stripSlash(brainUrl) + p + (qs ? '?' + qs : '');
 }
 
-module.exports = { loadSettings, isAllowedBrainPath, isSafeLink, brainUrlFor };
+/** True while the process exists. Signal 0 only checks; EPERM means it exists but is not ours. */
+function isProcessAlive(pid, kill = process.kill.bind(process)) {
+  try {
+    kill(pid, 0);
+    return true;
+  } catch (err) {
+    return Boolean(err && err.code === 'EPERM');
+  }
+}
+
+module.exports = { loadSettings, isAllowedBrainPath, isSafeLink, brainUrlFor, isProcessAlive };

@@ -222,3 +222,11 @@ def test_old_brain_already_running_is_reported(tmp_path, ports):
     finally:
         old.kill()
         old.wait()
+
+
+def test_window_knows_the_launcher_pid(tmp_path):
+    import os
+
+    screen = build_parts(settings_in(tmp_path), window=True)[-1]
+    assert screen.env["ASSISTENTE_LAUNCHER_PID"] == str(os.getpid())
+    assert build_parts(settings_in(tmp_path), mock=True)[0].env["ASSISTENTE_LAUNCHER_PID"] == str(os.getpid())

@@ -5,12 +5,13 @@
 const { app, BrowserWindow, ipcMain, protocol, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const { loadSettings, isSafeLink, brainUrlFor } = require('./settings.js');
+const { loadSettings, isSafeLink, brainUrlFor, isProcessAlive } = require('./settings.js');
 
 const settings = loadSettings(process.env, (p) => fs.readFileSync(p, 'utf8'));
 const RENDERER_DIR = path.join(__dirname, 'renderer');
 const ORIGIN = 'app://screen';
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+const LAUNCHER_CHECK_MS = 2000;
 const CSP = [
   "default-src 'none'",
   "script-src 'self'",
@@ -242,6 +243,16 @@ function createWindow() {
   win.loadURL(`${ORIGIN}/index.html`);
 }
 
+// Closing assistente-tela's terminal kills the servers but not this window: close it too.
+function watchLauncher() {
+  if (!settings.launcherPid) return;
+  setInterval(() => {
+    if (isProcessAlive(settings.launcherPid)) return;
+    log(`o assistente-tela (processo ${settings.launcherPid}) fechou; fechando a janela`);
+    app.quit();
+  }, LAUNCHER_CHECK_MS).unref();
+}
+
 if (!settings.selftest && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -257,6 +268,7 @@ if (!settings.selftest && !app.requestSingleInstanceLock()) {
     lockDownSessions();
     registerIpc();
     createWindow();
+    watchLauncher();
   });
   app.on('window-all-closed', () => app.quit());
 }
