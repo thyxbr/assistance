@@ -6,6 +6,8 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
+from brain.meta import get_meta
+
 Row = sqlite3.Row
 
 CARD_LIMIT = 2400  # about 800 tokens at ceil(len / 3)
@@ -192,10 +194,21 @@ def _projects_line(names: list[str], budget: int) -> str:
     return ("Projetos: " + ", ".join(kept) + f" e mais {rest} projetos")[:budget]
 
 
+PROFILE_LIMIT = 600
+
+
+def _profile_line(db: sqlite3.Connection) -> str:
+    profile = get_meta(db, "profile")
+    if not profile or not profile.strip():
+        return ""
+    return "Sobre o usuário: " + " ".join(profile.split())[:PROFILE_LIMIT]
+
+
 def build_card(db: sqlite3.Connection, project_id: int | None) -> str:
-    """Project list (most recently used first) and, if one is open, its card."""
+    """Who the user is, the project list (most recently used first) and, if one is open, its card."""
+    head = _profile_line(db)
     section = _open_project_section(db, project_id) if project_id is not None else ""
-    budget = CARD_LIMIT - (len(section) + 1 if section else 0)
+    budget = CARD_LIMIT - (len(head) + 1 if head else 0) - (len(section) + 1 if section else 0)
     names = [r["name"] for r in list_projects(db)]
-    line = _projects_line(names, budget)
-    return f"{line}\n{section}" if section else line
+    parts = [head, _projects_line(names, budget), section]
+    return "\n".join(p for p in parts if p)
