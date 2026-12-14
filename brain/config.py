@@ -1,0 +1,67 @@
+"""Settings from environment variables, and the Anthropic API key."""
+
+from __future__ import annotations
+
+import os
+import sys
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+PREFIX = "ASSISTENTE_"
+DEFAULT_MODEL = "claude-sonnet-5-5"
+KEYRING_SERVICE = "assistente"
+KEYRING_USER = "anthropic"
+
+
+@dataclass(frozen=True)
+class Config:
+    data_dir: Path
+    model: str
+    ollama_url: str = "http://127.0.0.1:11434"
+    embed_model: str = "embeddinggemma"
+    min_similarity: float = 0.50
+    monthly_limit_usd: float = 90.0
+    assistant_name: str = "Assistente"
+    port: int = 8765
+
+
+def default_data_dir(env: Mapping[str, str]) -> Path:
+    """%LOCALAPPDATA%\\Assistente on Windows, ~/.local/share/assistente elsewhere."""
+    if sys.platform == "win32":
+        base = env.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(base) / "Assistente"
+    base = env.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(base) / "assistente"
+
+
+def load_config(env: Mapping[str, str] = os.environ) -> Config:
+    def get(name: str) -> str | None:
+        value = env.get(PREFIX + name)
+        return value if value else None
+
+    defaults = Config(data_dir=Path(), model=DEFAULT_MODEL)
+    data_dir = get("DATA_DIR")
+    return Config(
+        data_dir=Path(data_dir) if data_dir else default_data_dir(env),
+        model=get("MODEL") or DEFAULT_MODEL,
+        ollama_url=get("OLLAMA_URL") or defaults.ollama_url,
+        embed_model=get("EMBED_MODEL") or defaults.embed_model,
+        min_similarity=float(get("MIN_SIMILARITY") or defaults.min_similarity),
+        monthly_limit_usd=float(get("MONTHLY_LIMIT_USD") or defaults.monthly_limit_usd),
+        assistant_name=get("ASSISTANT_NAME") or defaults.assistant_name,
+        port=int(get("PORT") or defaults.port),
+    )
+
+
+def get_api_key() -> str | None:
+    """ANTHROPIC_API_KEY first, then the system keyring. Never logged."""
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if key:
+        return key
+    try:
+        import keyring
+
+        return keyring.get_password(KEYRING_SERVICE, KEYRING_USER)
+    except Exception:
+        return None

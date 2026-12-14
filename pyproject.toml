@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "assistente"
+version = "0.1.0"
+description = "Assistente pessoal: cérebro (etapa 1)"
+requires-python = ">=3.12"
+dependencies = [
+    "sqlite-vec",
+    "keyring",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["brain*", "cli*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

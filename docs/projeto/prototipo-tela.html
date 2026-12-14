@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tela do assistente</title>
+<meta name="claude:search" content="Protótipo interativo da tela de um assistente de voz. Uma esfera de fios no centro pulsa com a voz e muda de cor ao ouvir, pensar e falar. Botões laterais abrem projetos, memórias, conversas, tarefas em andamento, rotinas, navegador e câmera. Cada projeto guarda seus próprios tópicos. Visual futurista escuro, verde-menta e coral.">
+<style>
+/* VOICE futurista e calmo
+   IDEA um organismo de fios de luz que respira com a voz
+   PICTURE a esfera em tela cheia
+   COLOUR preto-esverdeado, menta, amarelo-claro, coral
+   TYPE Sora
+   LAYOUT esfera no centro, botões nas bordas, painel de um lado (embaixo no celular) */
+@import url('https://fonts.googleapis.com/css2?family=Sora:wght@300;400;600&display=swap');
+:root{color-scheme:dark;--bg:#07110f;--ink:#e4f7ef;--soft:#9dbbb0;--line:#27423a;--pane:#0d1c19;--now:#9ff5d2}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Sora,system-ui,sans-serif;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0}
+:focus-visible{outline:2px solid var(--now);outline-offset:3px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#cut[hidden]{display:none}
+#app{position:relative;height:100%;overflow:hidden}
+#orb{position:absolute;inset:0;width:100%;height:100%}
+h1{position:absolute;top:20px;left:0;right:0;margin:0;text-align:center;font-size:15px;font-weight:400;color:var(--soft)}
+h1 b{font-weight:600;color:var(--now)}
+h1 span{display:block;font-size:14px;color:var(--ink)}
+.side{position:absolute;top:50%;transform:translateY(-50%);display:grid;gap:10px;z-index:2}
+.l{left:16px}.r{right:16px}
+.side button{width:76px;min-height:68px;display:grid;justify-items:center;align-content:center;gap:5px;font-size:13px;color:var(--soft);border-radius:16px;transition:color .2s,background .2s}
+.side button:hover,.side button[aria-pressed=true]{color:var(--ink);background:#13261f}
+.side svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.foot{position:absolute;left:16px;right:16px;bottom:16px;display:grid;justify-items:center;gap:14px;transition:right .5s}
+#cap{min-height:3em;max-width:34em;margin:0;text-align:center;font-size:clamp(17px,2.2vw,22px);font-weight:300;text-wrap:balance}
+.demo{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.demo button{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:22px;font-size:14px;background:var(--bg)}
+.demo button[aria-pressed=true]{border-color:var(--now);color:var(--now)}
+.demo #play{background:var(--ink);color:#07110f;border-color:var(--ink);font-weight:600}
+.note{margin:0;font-size:13px;color:var(--soft);text-align:center}
+</style>
+<main id="app">
+<canvas id="orb" aria-hidden="true"></canvas>
+<h1>Assistente <b id="st">ouvindo</b><span id="pj">Conversa geral</span></h1>
+<nav class="side l" aria-label="Consultas">
+<button data-p="pro" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 7V5.5A1.5 1.5 0 014.5 4H9l2 3h8.500A1.500 1.500 0 0121 8.500v9a1.500 1.500 0 01-1.500 1.500h-15A1.500 1.500 0 013 17.500z"/></svg>Projetos</button>
+<button data-p="mem" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 7l7-.8M7.2 9.2l3.6 6.6M16.8 8.2l-3.7 7.5"/></svg>Memórias</button>
+<button data-p="con" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z"/><path d="M8 9h8M8 12h5"/></svg>Conversas</button>
+<button data-p="eqp" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.500"/><path d="M3 19c0-3.500 2.500-5.500 6-5.500s6 2 6 5.500M15.500 5a3.200 3.200 0 010 6M17.500 14c2.200.600 3.500 2.300 3.500 5"/></svg>Tarefas</button>
+</nav>
+<nav class="side r" aria-label="Controles">
+<button data-p="rot" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/></svg>Rotinas</button>
+<button data-p="nav" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9.5h18M6 7.3h.01M8.5 7.3h.01"/></svg>Navegador</button>
+<button data-p="cam" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg>Câmera</button>
+<button id="mic" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/><path id="cut" d="M4 4l16 16" hidden/></svg><span>Mudo</span></button>
+</nav>
+<div class="foot" id="foot">
+<p id="cap" aria-live="polite">Pode falar.</p>
+<div class="demo" id="demo"><button id="play">Ver demonstração</button><button data-s="idle">Repouso</button><button data-s="ouvir">Ouvindo</button><button data-s="pensar">Pensando</button><button data-s="falar">Falando</button></div>
+<p class="note">Protótipo: voz simulada e dados de exemplo.</p>
+</div>
+<style>
+#pane{position:absolute;z-index:3;top:16px;bottom:16px;right:16px;width:min(56vw,820px);background:var(--pane);border:1px solid var(--line);border-radius:22px;display:flex;flex-direction:column;overflow:hidden;transform:translateX(calc(100% + 32px));visibility:hidden;transition:transform .5s cubic-bezier(.2,.8,.2,1),visibility .5s}
+.open #pane{transform:none;visibility:visible}
+.open .r{visibility:hidden}
+.open .foot{right:calc(min(56vw,820px) + 32px)}
+.open .demo button:not(#play),.open .note{display:none}
+.open h1{right:calc(min(56vw,820px) + 16px)}
+.bar{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 22px;border-bottom:1px solid var(--line)}
+.bar h2{flex:1;margin:0;font-size:18px;font-weight:600}
+.bar button,.row button{min-height:44px;padding:0 14px;border-radius:12px;font-size:14px;color:var(--soft)}
+.bar button:hover,.row button:hover{background:#17302a;color:var(--ink)}
+#body{flex:1;overflow:auto;padding:18px 22px}
+#body input{width:100%;min-height:48px;padding:0 16px;background:var(--bg);border:1px solid var(--line);border-radius:14px;font-size:16px}
+.row{display:flex;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid var(--line)}
+.row p{flex:1;margin:0}.row small{display:block;font-size:13px;color:var(--soft)}
+.row strong{font-weight:600;white-space:nowrap}
+.url{padding:11px 16px;background:var(--bg);border-radius:14px;font-size:14px;color:var(--soft);overflow-wrap:anywhere}
+#body h3{margin:18px 0 4px;font-size:16px;font-weight:600}
+.pick{display:flex;width:100%;min-height:68px;align-items:center;gap:12px;padding:10px 0;text-align:left;border-bottom:1px solid var(--line)}
+.pick span{flex:1}.pick small{display:block;font-size:13px;color:var(--soft)}.pick:hover{color:var(--now)}.pick i{font-style:normal;font-size:13px;color:var(--soft);white-space:nowrap}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}.acts button{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:22px;font-size:14px}.acts button:disabled{color:var(--now);border-color:var(--now);cursor:default}
+#body details{border-bottom:1px solid var(--line)}#body summary{display:flex;min-height:52px;align-items:center;cursor:pointer}#body summary span{flex:1}#body summary small{font-size:13px;color:var(--soft)}
+#body details ul{margin:0 0 14px;padding-left:20px;color:var(--soft)}
+.vid{display:block;width:100%;margin:14px 0;border-radius:14px;background:#d8efe4}
+@media(max-width:700px){
+.side button{width:60px;font-size:13px;min-height:60px}.l{left:4px}.r{right:4px}.side{top:42%}.side .r button{font-size:12px}
+.r button[data-p=nav]{width:76px;margin-left:-16px}.l button{width:78px!important}
+.demo button{padding:0 12px}
+#pane{top:38%;left:8px;right:8px;bottom:8px;width:auto;transform:translateY(calc(100% + 24px))}
+.open .side,.open .demo,.open .note{display:none}.open h1{right:0}
+.open .foot{right:16px;bottom:auto;top:calc(38% - 72px)}.open #cap{font-size:15px}
+#body{padding:14px 16px}}
+</style>
+<section id="pane" aria-label="Painel"><div class="bar"><h2 id="pt"></h2><button id="close">Fechar</button></div><div id="body"></div></section>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i),app=$('app'),cv=$('orb'),c=cv.getContext('2d');
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const S={idle:['em repouso',[111,150,136],'Diga o meu nome para começar.'],ouvir:['ouvindo',[159,245,210],'Pode falar.'],pensar:['pensando',[247,232,150],'Um instante.'],falar:['falando',[255,132,102],'Separei três opções para você comparar.'],mudo:['com microfone desligado',[111,130,125],'Microfone desligado.']};
+let state='ouvir',col=[...S.ouvir[1]],amp=0,cx=0,cy=0,rad=0,W=0,H=0,timers=[],cur='';
+function set(s,txt){state=s;$('st').textContent=S[s][0];$('cap').textContent=txt??S[s][2];document.documentElement.style.setProperty('--now',`rgb(${S[s][1]})`);document.querySelectorAll('[data-s]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===s));}
+let mem=[['Gosta de explicação curta, com exemplo','Geral'],['Prefere estudar à noite','Geral'],['Usa fonte de 5 V na bancada','Eletrônica'],['Troca os sons de “ship” e “sheep”','Inglês'],['Filtro do ar trocado em novembro','Casa']];
+const PR={
+Eletrônica:['Aprender e montar os primeiros circuitos','Você terminou o LED com brilho variável.','Escolher a fonte para o servo.',{Lições:['LED: concluída','Botão: concluída','Servo: próxima'],Peças:['1 placa ESP32','3 servos SG90','Falta uma fonte de 5 V'],Decisões:['Começar com servos pequenos']}],
+Inglês:['Conversar melhor em viagens','Vocês praticaram pedidos em restaurante.','Treinar os sons de “ship” e “sheep”.',{Vocabulário:['42 palavras em revisão'],Exercícios:['Pedir a conta','Fazer check-in no hotel'],Vídeos:['Sons curtos e longos']}],
+Casa:['Manutenção e compras','Você comparou três prateleiras.','Medir a parede do escritório.',{Compras:['Prateleira de 80 cm','Lâmpada quente'],Manutenção:['Filtro do ar: rever em fevereiro']}]};
+let proj='',seen='';
+const video=`<svg class="vid" viewBox="0 0 640 340" role="img" aria-label="Vídeo de exemplo sobre pronúncia"><path d="M0 250C120 190 190 300 320 240S520 190 640 250V340H0z" fill="#9fd8c3"/><g fill="#17493b"><circle cx="320" cy="150" r="58"/></g><path d="M304 122l46 28-46 28z" fill="#f4faf7"/><g stroke="#17493b" stroke-width="7" stroke-linecap="round"><path d="M60 150v0M84 132v36M108 112v76M132 128v44M156 142v16M180 120v60M204 138v24M436 138v24M460 116v68M484 130v40M508 104v92M532 126v48M556 140v20M580 150v0"/></g><rect x="40" y="306" width="560" height="6" rx="3" fill="#f4faf7"/><rect x="40" y="306" width="170" height="6" rx="3" fill="#e0593d"/></svg>`;
+const row=(a,b,d)=>`<div class="row"><p>${a}<small>${b}</small></p>${d}</div>`;
+const list=q=>mem.map((m,i)=>[m,i]).filter(([m])=>m.join(' ').toLowerCase().includes(q.toLowerCase())).map(([m,i])=>row(m[0],m[1],`<button data-del="${i}" aria-label="Esquecer: ${m[0]}">Esquecer</button>`)).join('')||'<p>Nenhuma memória encontrada.</p>';
+const one=k=>{const[g,a,n,t]=PR[k];return`<div class="acts"><button data-back>Todos os projetos</button>${proj===k?'<button disabled>Em uso nesta conversa</button>':`<button data-use="${k}">Usar nesta conversa</button>`}</div><p>${g}</p><h3>Onde paramos</h3><p>${a}</p><h3>Próximo passo</h3><p>${n}</p><h3>Tópicos</h3>${Object.entries(t).map(([x,v],i)=>`<details ${i?'':'open'}><summary><span>${x}</span><small>${v.length} ${v.length>1?'itens':'item'}</small></summary><ul>${v.map(z=>`<li>${z}</li>`).join('')}</ul></details>`).join('')}`;};
+const all=()=>Object.entries(PR).map(([k,v])=>`<button class="pick" data-see="${k}"><span>${k}<small>${v[0]}</small></span><i>${proj===k?'Em uso':Object.keys(v[3]).length+' tópicos'}</i></button>`).join('')+'<p>Para começar outro, diga “cria um projeto”.</p>'+(proj?'<div class="acts"><button data-use="">Voltar para a conversa geral</button></div>':'');
+const EQ={
+'Comparar fontes de 5 V':['Eletrônica','Pronta','Três opções, com preço e corrente.',[['Pesquisador','Achei três. Qual corrente precisamos?'],['Técnico','Considere 2 A para os três servos pequenos.'],['Revisor','Uma das três não serve. Deixei duas.'],['Coordenador','Resultado entregue ao assistente.']]],
+'Criar um site para as receitas':['Casa','Em andamento','Página inicial pronta. Falta a busca.',[['Coordenador','Dividi em três partes: visual, busca e testes.'],['Designer','Página inicial pronta.'],['Programador','Estou fazendo a busca.'],['Revisor','Testo assim que ela ficar pronta.']]],
+'Plano de estudo para a viagem':['Inglês','Esperando você','Prefere 10 ou 20 minutos por dia?',[['Planejador','Montei duas versões do plano.'],['Coordenador','Preciso da escolha dele para continuar.']]]};
+let who='',RT=[['Resumo da manhã','Todo dia, 8:00. Tarefa',1],['Treinar inglês','Seg, qua e sex, 19:30. Lembrete',1],['Preço da fonte de 5 V','A cada 6 horas. Avisa só se baixar',1],['Trocar o filtro do ar','5 de fevereiro, 10:00. Lembrete',1]];
+const P={
+eqp:['Tarefas',()=>{if(!who)return Object.entries(EQ).map(([k,v])=>`<button class="pick" data-who="${k}"><span>${k}<small>${v[0]}</small></span><i>${v[1]}</i></button>`).join('')+'<p>Você pede ao assistente. A equipe interna se organiza e ele traz o resultado.</p>';const v=EQ[who];return`<div class="acts"><button data-who="">Todas as tarefas</button></div><h3>${who}</h3><p>${v[1]}. ${v[2]}</p><h3>Nos bastidores</h3>${v[3].map(([a,b])=>row(b,a,'')).join('')}`;}],
+rot:['Rotinas',()=>RT.map((x,i)=>row(x[0],x[1],`<button data-rot="${i}" aria-label="${x[2]?'Pausar':'Ativar'}: ${x[0]}">${x[2]?'Pausar':'Ativar'}</button>`)).join('')+'<h3>Esperando você</h3>'+row('Escolher o plano de estudo','Inglês','<strong>Nova</strong>')],
+pro:['Projetos',()=>seen?one(seen):all()],
+mem:['Memórias',()=>`<input id="q" aria-label="Buscar memórias" placeholder="Buscar por assunto ou projeto"><div id="ml">${list('')}</div>`],
+con:['Conversas',()=>row('Sons curtos e longos','Inglês','<strong>Hoje</strong>')+row('Qual fonte comprar','Eletrônica','<strong>Ontem</strong>')+row('Ideias para o fim de semana','Geral','<strong>Sábado</strong>')+row('Prateleira do escritório','Casa','<strong>Sexta</strong>')],
+nav:['Navegador do assistente',()=>`<div class="url">exemplo.test/sons-curtos-e-longos</div>${video}<h3>Sons curtos e longos em inglês</h3><p>Duração de 3 minutos. Vou pausar depois de cada exemplo para você repetir.</p>`],
+cam:['Câmera',()=>'<p>A câmera está desligada.</p><p>Diga “dá uma olhada” para eu ver o que está na mesa. A foto fica guardada no projeto em uso.</p>']};
+const use=k=>{proj=k;seen=k;$('pj').textContent=k?'Projeto '+k:'Conversa geral';};
+function open(k){cur=k;app.classList.toggle('open',!!k);document.querySelectorAll('[data-p]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===k));if(k){$('pt').textContent=P[k][0];$('body').innerHTML=P[k][1]();$('body').scrollTop=0;}}
+const stop=()=>{timers.forEach(clearTimeout);timers=[];$('play').textContent='Ver demonstração';};
+const unmute=()=>{$('mic').setAttribute('aria-pressed',false);$('cut').setAttribute('hidden','');};
+document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{stop();if(b.dataset.p==='pro')seen='';who='';open(cur===b.dataset.p?'':b.dataset.p);});
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{stop();unmute();set(b.dataset.s);});
+$('close').onclick=()=>{stop();open('');set(state==='mudo'?'mudo':'ouvir');};
+$('mic').onclick=()=>{stop();const on=state!=='mudo';$('mic').setAttribute('aria-pressed',on);$('cut').toggleAttribute('hidden',!on);set(on?'mudo':'ouvir');};
+$('body').oninput=e=>{if(e.target.id==='q')$('ml').innerHTML=list(e.target.value);};
+$('body').onclick=e=>{const h=e.target.closest('button')?.dataset;if(h&&'see'in h){seen=h.see;open('pro');}if(h&&'back'in h){seen='';open('pro');}if(h&&'use'in h){stop();use(h.use);open('pro');$('cap').textContent=h.use?`Projeto ${h.use} aberto.`:'Voltei para a conversa geral.';}if(h&&'who'in h){who=h.who;open('eqp');}if(h&&'rot'in h){RT.at(+h.rot)[2]^=1;open('rot');}const d=e.target.dataset.del;if(d!==undefined){mem.splice(+d,1);$('ml').innerHTML=list($('q').value);$('cap').textContent='Pronto, esqueci.';}};
+$('play').onclick=()=>{if(timers.length){stop();open('');set('ouvir');return;}unmute();use('');open('');$('play').textContent='Parar';
+[[0,()=>set('ouvir','“Vamos continuar o projeto de eletrônica.”')],[3000,()=>set('pensar','Buscando as memórias de Eletrônica.')],[4800,()=>{use('Eletrônica');open('pro');set('falar','Paramos na escolha da fonte para o servo.');}],[9000,()=>set('ouvir','“Agora muda para inglês e abre um vídeo.”')],[11800,()=>{use('Inglês');open('nav');set('falar','Mudei. Este tem 3 minutos.');}],[16000,()=>set('ouvir','“Pode fechar.”')],[18000,()=>{open('');set('falar','Fechado. Sigo no projeto Inglês.');}],[20500,()=>set('ouvir','“Cria um site para as receitas de casa.”')],[23500,()=>{use('Casa');who='Criar um site para as receitas';open('eqp');set('falar','Deixa comigo. A equipe já dividiu o trabalho.');}],[28500,()=>{who='';open('');set('idle','Você não está falando com ele.');}],[31000,()=>set('falar','Com licença: está na hora de treinar inglês.')],[35000,()=>{stop();set('ouvir');}]].forEach(([t,f])=>timers.push(setTimeout(f,t)));};
+document.onkeydown=e=>{if(e.key==='Escape'&&cur)$('close').click();};
+const N=760,pt=Array.from({length:N},(_,i)=>{const y=1-2*(i+.5)/N,r=Math.sqrt(1-y*y),a=i*2.399963;return[Math.cos(a)*r,y,Math.sin(a)*r];});
+const size=()=>{const d=Math.min(devicePixelRatio||1,2);W=cv.clientWidth;H=cv.clientHeight;cv.width=W*d;cv.height=H*d;c.setTransform(d,0,0,d,0,0);};
+const ro=new ResizeObserver(size);ro.observe(cv);size();
+function voice(t){const talk=state==='falar'||state==='ouvir';if(!talk)return state==='pensar'?.12:.03;const syl=Math.abs(Math.sin(t*7.3)*Math.sin(t*3.1+1)),gap=Math.sin(t*1.3)>-.75?1:.15;return(.1+syl*.9)*gap*(state==='falar'?1:.65);}
+function frame(ms){const t=still?2:ms/1000,m=W<=700,o=!!cur;amp+=(voice(t)-amp)*.2;
+const pw=Math.min(W*.56,820),tx=o&&!m?(W-pw-16)/2+20:W/2,ty=o&&m?H*.17:H*(m?.41:.42),tr=o?(m?H*.075:Math.min((W-pw)*.25,H*.2)):Math.min(W*(m?.235:.25),H*.27);
+const k=cx&&!still?.08:1;cx+=(tx-cx)*k;cy+=(ty-cy)*k;rad+=(tr-rad)*k;col=col.map((v,i)=>v+(S[state][1][i]-v)*.07);
+c.clearRect(0,0,W,H);const rgb=col.map(Math.round).join(),g=c.createRadialGradient(cx,cy,0,cx,cy,rad*(1.7+amp*.5));g.addColorStop(0,`rgba(${rgb},${.16+amp*.22})`);g.addColorStop(1,`rgba(${rgb},0)`);c.fillStyle=g;c.fillRect(0,0,W,H);
+const rot=t*(state==='pensar'?.9:.22),cs=Math.cos(rot),sn=Math.sin(rot),base=rad*(.86+amp*.16);
+const q=pt.map(([x,y,z])=>{const w=Math.sin(x*4+t*2.1)+Math.sin(y*6-t*2.7)+Math.sin(z*5+t*1.7),f=Math.sin(y*16+t*9)*amp*.07,r=base*(1+w*(.025+amp*.085)+f),X=x*cs-z*sn,Z=x*sn+z*cs;return[cx+X*r,cy+(y*.96-Z*.2)*r,Z];});
+c.lineWidth=.8;for(const[lo,al]of[[-2,.1],[0,.34]]){c.strokeStyle=`rgba(${rgb},${al+amp*.15})`;c.beginPath();q.forEach((a,i)=>{const b=q.at((i+21)%N);if(i+21<N&&(lo?a[2]<0:a[2]>=0)){c.moveTo(a[0],a[1]);c.lineTo(b[0],b[1]);}});c.stroke();}
+c.fillStyle=`rgb(${rgb})`;for(const[x,y,z]of q){c.globalAlpha=.15+(z+1)*.42;const s=.7+(z+1)*(.6+amp*.5);c.fillRect(x-s/2,y-s/2,s,s);}c.globalAlpha=1;requestAnimationFrame(frame);}
+set('ouvir');requestAnimationFrame(frame);
+}
+</script></body></html>
