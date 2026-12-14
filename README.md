@@ -296,12 +296,12 @@ Com o `assistente-tela --sem-janela` aberto, também dá para conferir:
 | Duração da parte falada, resposta com painel (3 frases) | até 18 s | |
 | De soltar a tecla ao primeiro som, com o cérebro de teste | 0,95 s | |
 | Ligar tudo com `assistente-tela` | cerca de 25 s | |
-| Nome sozinho ("Thyx."), voz do Piper, sem calibrar | 12 de 12 | |
-| Nome com pergunta ("Thyx, que horas são?") | 24 de 24 | 90% ou mais |
+| Nome sozinho ("Thyx."), voz do Piper, sem calibrar | 11 ou 12 de 12 (varia de uma rodada para outra) | |
+| Nome com pergunta ("Thyx, que horas são?") | 23 ou 24 de 24 | 90% ou mais |
 | Cumprimento com nome ("Bom dia, Thyx. ...") | 11 de 12 | |
 | Falsos alarmes: 72 frases sem o nome ou com palavras parecidas ("Fix", "Tia", "Pix", "tique-taque", "o Thyx" no meio) e 4 ruídos | 0 | 0 |
 | Cada conferência do começo da fala no Whisper | 0,19 s em média | |
-| Peso da escuta contínua | Silero: 1,5% de um núcleo; Whisper: 0% da placa em silêncio, 6% com uma fala a cada 3 s | |
+| Peso da escuta contínua | servidor de voz: cerca de 13% de um núcleo com a janela aberta (10% com Mudo); Whisper: 0% em silêncio, cerca de 0,2 s de placa por fala conferida | |
 | Do fim de "Thyx, que horas são?" ao primeiro som da resposta (Claude de verdade) | 3,4 s | até 6 s |
 | Lembrete criado por voz para daqui a 1 minuto | falado entre 0 e 20 s depois da hora (o agendador confere a cada 15 s; a voz busca avisos a cada 5 s) | |
 | Gasto de um lembrete na hora do aviso | zero (não usa o Claude) | |
