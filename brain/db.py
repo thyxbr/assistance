@@ -83,6 +83,8 @@ create virtual table if not exists facts_fts using fts5(
     content_rowid='id',
     tokenize='unicode61 remove_diacritics 2'
 );
+-- Deleted facts are really removed from the search index, not just hidden.
+insert into facts_fts(facts_fts, rank) values ('secure-delete', 1);
 
 create trigger if not exists facts_ai after insert on facts begin
     insert into facts_fts(rowid, text) values (new.id, new.text);
