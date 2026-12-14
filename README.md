@@ -1,6 +1,6 @@
 # Assistente pessoal
 
-Um assistente pessoal para qualquer assunto: conversa com você por voz numa janela com uma esfera animada, ou pelo terminal. Ele lembra das conversas, pesquisa na internet e olha pela webcam. Projetos são opcionais e servem para separar assuntos longos. Estamos na etapa 2: o cérebro (etapa 1) ganhou voz e tela.
+Um assistente pessoal para qualquer assunto: conversa com você por voz numa janela com uma esfera animada, ou pelo terminal. Ele lembra das conversas, pesquisa na internet e olha pela webcam. Projetos são opcionais e servem para separar assuntos longos. Estamos na etapa 4: o cérebro (etapa 1) ganhou voz e tela (etapa 2), atende pelo nome **Thyx** sem você tocar em nada (etapa 3) e cuida de lembretes e rotinas com hora marcada (etapa 4).
 
 Ele tem quatro partes, todas rodando no seu PC:
 
@@ -9,7 +9,7 @@ Ele tem quatro partes, todas rodando no seu PC:
 - **A tela** (Electron) mostra a esfera, a legenda e o painel lateral.
 - **O terminal** (`assistente`) continua funcionando como antes, para conversar escrevendo.
 
-O comando `assistente-tela` liga tudo de uma vez. O som da sua voz nunca sai do PC: para a internet vai só o texto, como na etapa 1.
+O comando `assistente-tela` liga tudo de uma vez. O som da sua voz nunca sai do PC: para a internet vai só o texto do que você pediu depois de dizer o nome (ou segurando a barra de espaço).
 
 Seus dados ficam em `%LOCALAPPDATA%\Assistente`, fora do OneDrive.
 
@@ -140,11 +140,13 @@ O atalho funciona sempre. Se preferir digitar só `assistente-tela` em qualquer 
 assistente-tela
 ```
 
-Ele liga o cérebro (se ainda não estiver ligado), o Whisper, o servidor de voz e abre a janela. Leva uns 25 segundos. Quando a esfera aparecer com a legenda **"Segure a barra de espaço para falar."**, está pronto.
+Ele liga o cérebro (se ainda não estiver ligado), o Whisper, o servidor de voz e abre a janela. Leva uns 25 segundos. Quando a esfera aparecer, mais apagada, com "dormindo" no topo e a legenda **"Diga "Thyx" para me chamar, ou segure a barra de espaço."**, está pronto.
 
-Se um `assistente-cerebro` antigo (da etapa 1) já estiver aberto, o `assistente-tela` avisa e para: feche o cérebro antigo com Ctrl+C e rode de novo.
+Se um `assistente-cerebro` antigo (de uma etapa anterior, sem rotinas) já estiver aberto, o `assistente-tela` avisa e para: feche o cérebro antigo com Ctrl+C e rode de novo.
 
-### Como falar
+### Como falar segurando a tecla
+
+A barra de espaço continua valendo, e é o jeito mais garantido. Veja também "Chamar pelo nome", logo abaixo.
 
 1. Com a janela em foco, **segure a barra de espaço** (ou clique e segure na esfera).
 2. A esfera fica verde e a legenda diz "Estou ouvindo.". Fale normalmente.
@@ -161,10 +163,50 @@ Detalhes:
 - **Esc** fecha o painel. Sem painel aberto e com ele falando, Esc faz ele parar.
 - Dizer **"pode fechar"** ou **"fecha o painel"** fecha o painel sem gastar uma pergunta.
 - **F11** liga e desliga a tela cheia.
-- **Mudo** desliga o microfone: a tecla de espaço não faz nada enquanto ele estiver ligado.
-- Pedidos que mudam alguma coisa (criar, juntar ou apagar projeto, esquecer memórias) aparecem no painel com **Confirmar** e **Cancelar**. Só o clique confirma; a voz não confirma.
+- **Mudo** desliga o microfone: nem o nome nem a tecla de espaço funcionam, e os avisos de rotina não são falados (vão para "Esperando você").
+- Pedidos que mudam alguma coisa (criar, juntar ou apagar projeto, esquecer memórias, cancelar todas as rotinas) aparecem no painel com **Confirmar** e **Cancelar**. Só o clique confirma; a voz não confirma.
 - Quando ele quiser ver algo, aparece "Posso tirar uma foto?". No **Sim**, a tela tira uma foto da webcam e manda para ele.
 - Para fechar tudo, feche a janela. O que o `assistente-tela` ligou é desligado, e a conversa é encerrada no cérebro para a memória ser organizada. Um cérebro que já estava ligado antes continua ligado.
+
+### Chamar pelo nome
+
+Diga **"Thyx"** no começo da frase, sem tocar em nada:
+
+- De uma vez: **"Thyx, que horas são?"**
+- Ou em duas partes: **"Thyx"**, espere a esfera ficar verde (uns 2 segundos) e faça a pergunta. Você tem 6 segundos para começar a falar.
+- Pode vir um cumprimento antes: "Oi, Thyx, ...", "Bom dia, Thyx, ...".
+
+O nome só vale **na primeira palavra**. "Eu falei com o Thyx ontem" não acorda o assistente.
+
+O que a esfera mostra:
+
+| No topo | Esfera | O que significa |
+| --- | --- | --- |
+| dormindo | menor e mais apagada, respirando devagar | Está esperando o nome. Ouve só aqui no PC |
+| ouvindo o nome | mexe um pouco com a sua voz | Ouviu alguém falar e está conferindo se a frase começa com "Thyx" |
+| ouvindo | verde | Reconheceu o nome e está ouvindo a pergunta |
+| em repouso | normal | O nome está desligado (ou o Whisper caiu): só a barra de espaço funciona |
+
+Uma pergunta curta ("Thyx, que horas são?") vai direto de "ouvindo o nome" para "pensando". Numa frase mais longa, a esfera fica verde ainda enquanto você fala.
+
+**O que fica no PC e o que vai para a nuvem.** O microfone fica ligado o tempo todo, mas o som só é analisado aqui: um detector de voz (Silero, no processador) percebe quando alguém fala, e o Whisper (na placa de vídeo) escreve só o começo da fala. Se a frase não começa com o nome, ela é jogada fora: não vai para o Claude, não aparece na tela e não fica gravada em lugar nenhum, nem nos registros. Para a internet vai só o texto da pergunta que veio depois do nome. O som nunca é gravado no disco.
+
+**Mudo** para toda a escuta: com ele ligado, o nome e a tecla não funcionam.
+
+**Calibrar (recomendado na primeira vez).** "Thyx" é um nome curto, e o Whisper às vezes escreve "Tix", "Cheeks" ou "Chiques". A calibração ensina como ele escreve o nome na **sua** voz:
+
+1. Clique no nome **Thyx**, no topo da janela. Abre o painel "Nome de chamada".
+2. Clique em **Calibrar**.
+3. Fale só **"Thyx"** cinco vezes, com uma pausa entre elas. O painel mostra o que ele entendeu em cada vez.
+4. No fim aparece algo como "Antes eu reconhecia 3 de 5. Agora reconheço 5 de 5.". O que ele aprendeu fica guardado em `%LOCALAPPDATA%\Assistente\wake.json`.
+
+Pode calibrar de novo quando quiser; as grafias aprendidas se somam.
+
+**Desligar o nome.** No mesmo painel, clique em **Desligar** (e em **Ligar** para voltar). Fica guardado. Para desligar sempre, sem depender do painel, defina `ASSISTENTE_WAKE=off` (veja Configurações).
+
+**Se ele acordar sozinho** (uma TV ou outra pessoa falando algo parecido com "Thyx" no começo da frase): clique em **Mudo** enquanto isso acontece, ou desligue o nome no painel. A pergunta que ele "ouviu" aparece na legenda, então dá para ver o que confundiu. Avise para ajustarmos a lista de grafias.
+
+**Se ele não acordar:** calibre (passo acima), fale o nome um pouco mais devagar e sem emendar na palavra seguinte, ou diga só "Thyx", espere a esfera ficar verde e pergunte. A barra de espaço continua funcionando sempre.
 
 ### Botões laterais
 
@@ -173,15 +215,18 @@ Detalhes:
 | Projetos | Lista os projetos (só leitura) |
 | Memórias | Mostra o que ele lembra, com busca (só leitura; para esquecer, peça por voz) |
 | Câmera | Mostra a webcam ao vivo e tem o botão "Tirar foto e perguntar" |
-| Mudo | Liga e desliga o microfone |
+| Mudo | Liga e desliga o microfone (e toda a escuta pelo nome) |
 | Conversas | Avisa que a lista de conversas antigas chega em breve |
 | Tarefas | Avisa que chega na etapa 7 |
-| Rotinas | Avisa que chega na etapa 4 |
+| Rotinas | A lista "Esperando você" e as rotinas, com Pausar, Retomar e Cancelar (veja "Rotinas e lembretes") |
 | Navegador | Avisa que chega na etapa 5 |
+| O nome no topo (Thyx) | Abre o painel "Nome de chamada": ligar, desligar e calibrar |
 
 ### Exemplos para testar
 
-- "que dia é hoje?"
+- "Thyx, que dia é hoje?" (sem tocar em nada)
+- "que dia é hoje?" (segurando a barra de espaço)
+- "Thyx, me lembra de beber água daqui a dois minutos."
 - "qual é a capital do Paraná?"
 - "me passa os passos para fazer café coado" (abre o painel com a lista)
 - "compara três fontes de 5 V" (abre o painel com a comparação)
@@ -195,6 +240,12 @@ Detalhes:
 | `assistente-tela` diz "Antes de abrir, falta instalar" | Rode o comando que ele mostra ao lado de cada item |
 | Depois de um Ctrl+C aparece "Deseja finalizar o arquivo em lotes (S/N)?" | Digite `S` e Enter. Tudo já foi desligado. O jeito normal de sair é fechar a janela |
 | "O cérebro que já está ligado é de uma versão antiga" | Feche o `assistente-cerebro` aberto (Ctrl+C) e rode `assistente-tela` de novo |
+| A esfera fica em "em repouso" e o nome não funciona | O nome está desligado (clique no nome no topo e em Ligar), o Mudo está ligado, ou o Whisper não respondeu: nesse caso aparece "O Whisper não respondeu. O nome fica desligado por um minuto; use a barra de espaço." e ele tenta de novo sozinho |
+| Ele não acorda quando digo "Thyx" | Calibre o nome (seção "Chamar pelo nome"), fale o nome um pouco mais devagar, ou diga só "Thyx" e espere a esfera ficar verde |
+| Ele acorda sem eu chamar | Ligue o Mudo ou desligue o nome no painel "Nome de chamada". Veja na legenda o que ele entendeu e avise |
+| Um lembrete não foi falado | Veja em Rotinas > "Esperando você". Ele não fala com Mudo, com a janela fechada ou no horário de silêncio |
+| "As rotinas com inteligência chegaram ao limite de gasto de hoje" (ou "pararam: o limite de gasto do mês...") | O limite diário (US$ 1) ou o do mês foi atingido. Os lembretes continuam; tarefas e vigias voltam no dia seguinte |
+| Uma rotina aparece como pausada | Ela falhou três vezes seguidas. Veja o motivo no painel Rotinas e clique em Retomar |
 | O Windows pergunta sobre o Firewall para o `python.exe` | Na primeira vez pode acontecer. Permita **só em redes privadas**: tudo fica no próprio PC (127.0.0.1) |
 | A legenda fica em "Conectando ao assistente..." | O servidor de voz não está no ar. Veja `%LOCALAPPDATA%\Assistente\logs\voice.log` |
 | "Não consegui abrir o microfone" | Confira se o headset está conectado e escolhido como microfone padrão do Windows |
@@ -215,12 +266,19 @@ $py = "$env:LOCALAPPDATA\Assistente\venv\Scripts\python.exe"
 & $py -m voice.bench_stt            # mede o Whisper na placa de vídeo
 & $py -m voice.tts "Olá, tudo bem?" # grava uma frase em %LOCALAPPDATA%\Assistente\tmp
 & $py -m voice.selfcheck            # conversa completa com um cérebro de teste (não gasta nada)
+& $py -m voice.wake_check --port 18767  # confere o nome com vozes do Piper e o Whisper de verdade (não gasta nada; leva uns 3 minutos)
 assistente-tela --mock              # só a janela, com uma conversa simulada
 ```
 
 Se os comandos ainda não estiverem instalados, use `.\assistente-tela.cmd` de dentro da pasta do projeto, com as mesmas opções (`.\assistente-tela.cmd --mock`, `.\assistente-tela.cmd --sem-janela`).
 
 Para conferir com o Claude de verdade (gasta uma pergunta, uns US$ 0,02): abra `assistente-tela --sem-janela` num terminal e, em outro, rode `& $py -m voice.selfcheck --real-brain`.
+
+Com o `assistente-tela --sem-janela` aberto, também dá para conferir:
+
+- `& $py -m voice.selfcheck --wake`: toca "Thyx, que horas são?" **sem a tecla** e espera a resposta falada (gasta uma pergunta).
+- `& $py -m voice.selfcheck --reminder`: grava um lembrete para daqui a 1 minuto e espera ele ser falado (não gasta nada; o lembrete de teste fica no histórico das rotinas).
+- `& $py -m voice.selfcheck --sem-nome`: toca 30 segundos de frases sem o nome; ele não pode acordar (não gasta nada).
 
 ### Números medidos neste PC (14/12/2026)
 
@@ -238,16 +296,63 @@ Para conferir com o Claude de verdade (gasta uma pergunta, uns US$ 0,02): abra `
 | Duração da parte falada, resposta com painel (3 frases) | até 18 s | |
 | De soltar a tecla ao primeiro som, com o cérebro de teste | 0,95 s | |
 | Ligar tudo com `assistente-tela` | cerca de 25 s | |
+| Nome sozinho ("Thyx."), voz do Piper, sem calibrar | 12 de 12 | |
+| Nome com pergunta ("Thyx, que horas são?") | 24 de 24 | 90% ou mais |
+| Cumprimento com nome ("Bom dia, Thyx. ...") | 11 de 12 | |
+| Falsos alarmes: 72 frases sem o nome ou com palavras parecidas ("Fix", "Tia", "Pix", "tique-taque", "o Thyx" no meio) e 4 ruídos | 0 | 0 |
+| Cada conferência do começo da fala no Whisper | 0,19 s em média | |
+| Peso da escuta contínua | Silero: 1,5% de um núcleo; Whisper: 0% da placa em silêncio, 6% com uma fala a cada 3 s | |
+| Do fim de "Thyx, que horas são?" ao primeiro som da resposta (Claude de verdade) | 3,4 s | até 6 s |
+| Lembrete criado por voz para daqui a 1 minuto | falado entre 0 e 20 s depois da hora (o agendador confere a cada 15 s; a voz busca avisos a cada 5 s) | |
+| Gasto de um lembrete na hora do aviso | zero (não usa o Claude) | |
+| Gasto de uma tarefa com pesquisa ("resumo de uma frase sobre o tempo em Curitiba") | US$ 0,06 | |
+
+Os números do nome são com a voz sintética do Piper; a sua voz pode ser diferente, e a calibração existe para isso.
 
 Quase todo o tempo até a resposta é o Claude pensando. Hoje a resposta inteira, com o painel, é gerada antes de a voz começar; por isso as respostas com painel ou pesquisa passam de 6 s. Melhoria planejada: receber a resposta do Claude aos poucos (streaming) e mandar a primeira frase para a voz assim que ela ficar pronta, e pedir frases faladas mais curtas.
 
-### Limites desta etapa
+### Limites destas etapas
 
-- Não há nome de chamada ("Ei, assistente"): é preciso segurar a tecla. Isso chega na etapa 3.
-- Não há detector automático de fala: o trecho falado é marcado pela tecla.
-- Não dá para interromper falando por cima; use a tecla ou o Esc.
-- Conversas, Tarefas, Rotinas e Navegador são botões que só avisam a etapa em que chegam.
+- "Thyx" é um nome de uma sílaba. Foi medido só com a voz do Piper; com a sua voz, calibre e faça o teste manual. Se ele errar mais de uma vez em cinco mesmo calibrado, as saídas são um apelido mais longo ("Thyx aí") ou a barra de espaço.
+- Depois de cada resposta é preciso dizer o nome de novo (não há conversa contínua).
+- Não dá para interromper falando por cima: enquanto ele pensa ou fala, a escuta fica parada (para ele não ouvir a própria voz). Use a tecla ou o Esc.
+- Ele não reconhece **quem** está falando: qualquer pessoa que diga "Thyx" no começo da frase é atendida.
+- Rotinas só rodam com o cérebro ligado (o servidor com aviso no celular é uma etapa futura).
+- Vigias só pesquisam na internet; conferir o preço de uma página específica chega com o navegador (etapa 5).
+- As horas das rotinas seguem o relógio do Windows: mudar o fuso desloca as rotinas junto.
+- Conversas, Tarefas e Navegador são botões que só avisam a etapa em que chegam.
 - Se o Whisper não puder usar a placa de vídeo, ele fica cerca de 80 vezes mais lento.
+
+## Rotinas e lembretes
+
+Peça por voz (ou pelo terminal) e ele cria na hora, sem pedir confirmação:
+
+| Tipo | Exemplo | O que acontece na hora marcada |
+| --- | --- | --- |
+| **Lembrete** | "Thyx, me lembra de treinar às 19:30." / "me lembra de beber água daqui a 10 minutos" / "toda segunda, quarta e sexta às 7 me lembra da academia" | Ele fala a frase guardada ("Lembrete: hora de treinar."). **Não usa o Claude**: funciona mesmo sem internet, sem créditos ou com o limite do mês estourado |
+| **Tarefa** | "Thyx, todo dia às 8 me dá um resumo das notícias de tecnologia." | Ele pergunta ao Claude na hora (com pesquisa na internet, se precisar), fala um resumo curto e põe os detalhes no painel |
+| **Vigia** | "Thyx, confere a cada 2 horas se saiu a nova versão do Godot e me avisa." | Ele confere com o Claude de tempos em tempos e **só avisa se algo mudou**. Por enquanto usa só a pesquisa na internet (não abre páginas) |
+
+Para ver, pausar ou cancelar: botão **Rotinas** na janela, ou peça por voz ("quais são minhas rotinas?", "cancela o lembrete 3"). "Cancela todas as rotinas" pede confirmação com clique.
+
+**Quando ele fala o aviso.** Com a janela aberta, sem Mudo e fora do horário de silêncio, ele fala o aviso e mostra um cartão acima da legenda. Ele nunca interrompe: se você estiver perguntando algo ou ele estiver respondendo, o aviso espera terminar.
+
+**Esperando você.** O que não pôde ser falado (janela fechada, Mudo ligado, horário de silêncio, PC desligado) vai para a lista **"Esperando você"**, no painel Rotinas. O botão Rotinas mostra quantos avisos estão esperando. Clique em **Visto** em cada um, ou em **Marcar tudo como visto**. Ao abrir a janela, se houver avisos esperando, ele diz "Você tem N avisos esperando. Estão em Rotinas." (fora do horário de silêncio).
+
+**Horário de silêncio.** Das 22:00 às 07:00 ele não fala avisos: eles vão direto para "Esperando você". Para mudar, peça: "Thyx, muda o horário de silêncio para 23:00 até 6:30" ou "desliga o horário de silêncio". Também dá para definir `ASSISTENTE_QUIET_HOURS` (o que você pedir por voz vale mais).
+
+**Limite diário.** Tarefas e vigias gastam no máximo **US$ 1 por dia** (conta só o que as rotinas gastam, pelo dia do seu relógio). No limite, elas param até o dia seguinte e aparece um aviso; os lembretes continuam funcionando. O limite do mês (US$ 90) também vale para elas.
+
+**Se uma rotina falhar três vezes seguidas** (internet fora, por exemplo), ela é pausada e aparece um aviso. Para voltar, clique em **Retomar** no painel Rotinas. Depois de uma falha, ele tenta de novo em 10 minutos.
+
+**PC desligado ou dormindo.** As rotinas só rodam com o cérebro ligado. Quando você ligar de novo:
+- um lembrete que passou da hora há mais de 5 minutos aparece em "Esperando você" como "Lembrete perdido das 19:30: ...", sem ser falado;
+- um lembrete diário que perdeu vários dias avisa uma vez só e segue para a próxima data;
+- uma tarefa atrasada menos de 6 horas roda ao ligar; mais que isso, ela pula para a próxima vez.
+
+**O que ele nunca faz sozinho.** Rotinas não fazem login, não mandam mensagens, não publicam nada e não compram nada. As tarefas só leem a memória e pesquisam na internet.
+
+Limites: no máximo 50 rotinas ativas; uma vigia confere no máximo a cada 30 minutos; uma tarefa repetida, no máximo a cada 60 minutos.
 
 ## Manutenção da memória
 
@@ -344,7 +449,12 @@ Todas são opcionais e funcionam como variáveis de ambiente:
 | Variável | Padrão | Para quê |
 | --- | --- | --- |
 | `ASSISTENTE_DATA_DIR` | `%LOCALAPPDATA%\Assistente` | Onde ficam banco, fotos e token |
-| `ASSISTENTE_ASSISTANT_NAME` | `Assistente` | Nome dele |
+| `ASSISTENTE_ASSISTANT_NAME` | `Thyx` | Nome dele: mostrado, falado e usado para chamar |
+| `ASSISTENTE_WAKE` | ligado (o que estiver no painel) | `off` desliga a chamada pelo nome, não importa o painel |
+| `ASSISTENTE_WAKE_VARIANTS` | vazio | Grafias extras do nome, separadas por vírgula (por exemplo `tiquis,tikis`) |
+| `ASSISTENTE_WAKE_FOLLOW_UP_SECS` | `6` | Segundos para começar a pergunta depois de dizer só o nome |
+| `ASSISTENTE_QUIET_HOURS` | `22:00-07:00` | Horário de silêncio dos avisos; `off` desliga. O que você pedir por voz vale mais |
+| `ASSISTENTE_ROUTINES_DAILY_LIMIT_USD` | `1.0` | Limite diário de gasto das tarefas e vigias |
 | `ASSISTENTE_MONTHLY_LIMIT_USD` | `90` | Limite de gasto por mês, em dólares |
 | `ASSISTENTE_MIN_SIMILARITY` | `0.35` | Nota mínima para uma lembrança entrar na conversa |
 | `ASSISTENTE_PORT` | `8765` | Porta do cérebro |
