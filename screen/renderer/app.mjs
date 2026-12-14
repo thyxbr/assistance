@@ -30,6 +30,9 @@ function render() {
   $('pj').textContent = state.project ? `Projeto ${state.project}` : 'Conversa geral';
   $('cap').textContent = state.caption;
   $('cap').classList.toggle('error', state.captionLevel === 'error');
+  // The reply's warning (e.g. Ollama down) shows under the caption, panel or not
+  $('warn').textContent = state.warning || '';
+  $('warn').hidden = !state.warning;
   document.documentElement.style.setProperty('--now', `rgb(${PHASE_COLORS[state.phase] || PHASE_COLORS.idle})`);
   document.title = state.assistant || assistantName;
 }

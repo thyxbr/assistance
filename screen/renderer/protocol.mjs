@@ -84,7 +84,7 @@ export function reduce(state, event) {
     case 'connected':
       return settle({ ...s, connected: true, serverPhase: 'idle' });
     case 'disconnected':
-      return settle({ ...s, connected: false, serverPhase: 'idle', pending: null, needsPhoto: false });
+      return settle({ ...s, connected: false, serverPhase: 'idle', pending: null, needsPhoto: false, warning: null });
     case 'muted':
       return settle({ ...s, muted: Boolean(event.muted) });
     case 'hello': {
@@ -95,7 +95,7 @@ export function reduce(state, event) {
     case 'state': {
       if (!SERVER_PHASES.has(event.state)) return state;
       let next = { ...s, serverPhase: event.state };
-      if (event.state === 'listening') next = { ...next, transcript: '' };
+      if (event.state === 'listening') next = { ...next, transcript: '', warning: null };
       return settle(next, event.state === 'idle');
     }
     case 'transcript': {

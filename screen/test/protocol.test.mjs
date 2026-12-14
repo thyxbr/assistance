@@ -151,3 +151,18 @@ test('local events clear the pending card, the photo request and the panel', () 
   s = reduce(s, { type: 'panel-closed' });
   assert.equal(s.panelOpen, false);
 });
+
+test('a warning without details shows outside the panel and clears on the next question', () => {
+  let s = reduce(connected(), { type: 'state', state: 'thinking' });
+  s = reduce(s, { ...REPLY, warning: 'O Ollama não respondeu. Por enquanto, busco memórias só por palavra.' });
+  assert.equal(s.panelOpen, false);
+  assert.equal(s.warning, 'O Ollama não respondeu. Por enquanto, busco memórias só por palavra.');
+  s = reduce(s, { type: 'state', state: 'speaking' });
+  s = reduce(s, { type: 'state', state: 'idle' });
+  assert.match(s.warning, /Ollama/);
+  s = reduce(s, { type: 'state', state: 'listening' });
+  assert.equal(s.warning, null);
+  s = reduce(s, REPLY);
+  assert.equal(s.warning, null);
+  assert.equal(initialState().warning, null);
+});

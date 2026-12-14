@@ -106,7 +106,6 @@ export function createPanels({ app, dispatch, getState, transport, brainGet, ope
   function replyView() {
     const s = getState();
     const parts = [];
-    if (s.warning) parts.push(el('p', { class: 'card muted', text: s.warning }));
     if (s.pending) {
       const { id, description } = s.pending;
       const answer = (accept) => {
@@ -273,7 +272,7 @@ export function createPanels({ app, dispatch, getState, transport, brainGet, ope
       } else if (view === 'reply' && !next.panelOpen) {
         photo = null;
         setView(null);
-      } else if (view === 'reply' && (next.pending !== prev.pending || next.needsPhoto !== prev.needsPhoto || next.warning !== prev.warning)) {
+      } else if (view === 'reply' && (next.pending !== prev.pending || next.needsPhoto !== prev.needsPhoto)) {
         render();
       }
     },

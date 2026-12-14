@@ -24,6 +24,8 @@ h1 #pj{display:block;font-size:14px;color:var(--ink)}
 #cap{min-height:3em;max-width:34em;margin:0;text-align:center;font-size:clamp(17px,2.2vw,22px);font-weight:300;text-wrap:balance;overflow-wrap:anywhere}
 #cap.error{color:#ffb4a2}
 .note{margin:0;font-size:13px;color:var(--soft);text-align:center}
+.warn{margin:0;max-width:34em;font-size:13px;color:#ffd59a;text-align:center;overflow-wrap:anywhere}
+.warn[hidden]{display:none}
 
 #pane{position:absolute;z-index:3;top:16px;bottom:16px;right:16px;width:var(--pw);background:var(--pane);border:1px solid var(--line);border-radius:22px;display:flex;flex-direction:column;overflow:hidden;transform:translateX(calc(100% + 32px));visibility:hidden;transition:transform .5s cubic-bezier(.2,.8,.2,1),visibility .5s;user-select:text}
 .open #pane{transform:none;visibility:visible}
