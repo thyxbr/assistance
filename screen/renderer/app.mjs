@@ -1,79 +1,127 @@
-// Tela do assistente: junta a esfera, o áudio e o transporte.
+// Tela do assistente: junta a esfera, o áudio, o transporte, a tecla de falar e a legenda.
 import { createOrb, PHASE_COLORS } from './orb.mjs';
 import { createAudioMeter } from './audio.mjs';
 import { createMockTransport } from './mock-transport.mjs';
+import { createTransport } from './transport.mjs';
+import { initialState, reduce } from './protocol.mjs';
+import { createPtt } from './ptt.mjs';
 
 const $ = (id) => document.getElementById(id);
 const api = window.assistente;
+const log = (text) => { try { api.log(text); } catch { /* sem log */ } };
 
-const WORDS = {
-  offline: ['conectando', 'Conectando ao assistente...'],
-  idle: ['em repouso', 'Segure a barra de espaço para falar.'],
-  listening: ['ouvindo', 'Estou ouvindo.'],
-  thinking: ['pensando', 'Um instante.'],
-  speaking: ['falando', ''],
-  muted: ['com microfone desligado', 'Microfone desligado.'],
+const STATE_WORDS = {
+  offline: 'conectando',
+  idle: 'em repouso',
+  listening: 'ouvindo',
+  thinking: 'pensando',
+  speaking: 'falando',
+  muted: 'com microfone desligado',
 };
 
-let phase = 'offline';
-let muted = false;
-let lastTranscript = '';
-let lastReply = '';
+const config = await api.config();
+let state = initialState();
+let assistantName = config.assistantName;
 
-function render(caption) {
-  const shown = muted ? 'muted' : phase;
-  $('st').textContent = WORDS[shown][0];
-  $('cap').textContent = caption ?? WORDS[shown][1];
-  document.documentElement.style.setProperty('--now', `rgb(${PHASE_COLORS[shown]})`);
+function render() {
+  $('name').textContent = state.assistant || assistantName;
+  $('st').textContent = STATE_WORDS[state.phase] || '';
+  $('pj').textContent = state.project ? `Projeto ${state.project}` : 'Conversa geral';
+  $('cap').textContent = state.caption;
+  $('cap').classList.toggle('error', state.captionLevel === 'error');
+  document.documentElement.style.setProperty('--now', `rgb(${PHASE_COLORS[state.phase] || PHASE_COLORS.idle})`);
+  document.title = state.assistant || assistantName;
 }
 
+function dispatch(event) {
+  const next = reduce(state, event);
+  if (next === state) return;
+  const before = state;
+  state = next;
+  if (before.phase !== state.phase) log(`estado: ${state.phase}`);
+  render();
+}
+
+// ---- áudio e esfera ----
 const meter = createAudioMeter();
-createOrb($('orb'), {
-  getPhase: () => (muted ? 'muted' : phase),
+const orb = createOrb($('orb'), {
+  getPhase: () => state.phase,
   getLevels: (p) => meter.currentLevels(p),
   isPanelOpen: () => $('app').classList.contains('open'),
 });
 
-const config = await api.config();
-$('name').textContent = config.assistantName;
-document.title = config.assistantName;
-$('note').hidden = !config.mock;
-render();
+// ---- transporte ----
+const transport = config.mock
+  ? createMockTransport({ assistantName })
+  : createTransport({ api, log });
 
-const transport = config.mock ? createMockTransport({ assistantName: config.assistantName }) : null;
-
-function onMessage(msg) {
-  if (!msg || typeof msg.type !== 'string') return;
-  if (msg.type === 'state' && WORDS[msg.state]) {
-    phase = msg.state;
-    if (phase === 'thinking' && lastTranscript) render(`“${lastTranscript}”`);
-    else if (phase === 'speaking') render(lastReply);
-    else render();
-  } else if (msg.type === 'transcript') {
-    lastTranscript = String(msg.text || '');
-  } else if (msg.type === 'reply') {
-    lastReply = String(msg.text || '');
-    if (msg.project !== undefined) $('pj').textContent = msg.project ? `Projeto ${msg.project}` : 'Conversa geral';
-    render(lastReply);
-  } else if (msg.type === 'notice') {
-    $('cap').textContent = String(msg.text || '');
+function attachStreams() {
+  meter.setMicStream(transport.localStream);
+  meter.setRemoteStream(transport.remoteStream);
+  const audio = $('voice');
+  if (audio.srcObject !== transport.remoteStream) {
+    audio.srcObject = transport.remoteStream; // sem isso o Chromium não toca nem entrega o áudio remoto
+    audio.play().catch(() => { /* toca assim que houver áudio */ });
   }
 }
 
-if (transport) {
-  transport.onMessage(onMessage);
-  transport.onStatus((s) => { if (s === 'disconnected') { phase = 'offline'; render(); } });
-  meter.setMicStream(transport.localStream);
-  meter.setRemoteStream(transport.remoteStream);
-  $('voice').srcObject = transport.remoteStream;
-  await meter.resume();
-  await transport.connect();
-}
+transport.onMessage((msg) => dispatch(msg));
+transport.onStatus((s, detail) => {
+  if (s === 'connected') { attachStreams(); dispatch({ type: 'connected' }); }
+  else if (s === 'track') attachStreams();
+  else if (s === 'disconnected') { ptt.release(); dispatch({ type: 'disconnected' }); }
+  else if (s === 'error' && detail) dispatch({ type: 'notice', level: 'error', text: detail });
+});
 
-$('mic').onclick = () => {
-  muted = !muted;
+// ---- tecla de falar ----
+const isTyping = () => {
+  const el = document.activeElement;
+  return Boolean(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable));
+};
+const ptt = createPtt({ send: (m) => transport.send(m), isTyping, isMuted: () => state.muted });
+
+function closePanel() {
+  // substituída pelo painel lateral (panels.mjs) quando ele existe
+  return false;
+}
+let panelApi = { isOpen: () => false, close: closePanel };
+export function setPanelApi(p) { panelApi = p; }
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (panelApi.isOpen()) panelApi.close();
+    else if (state.phase === 'speaking') transport.send({ type: 'stop' });
+    return;
+  }
+  ptt.keyDown(e);
+});
+document.addEventListener('keyup', (e) => ptt.keyUp(e));
+window.addEventListener('blur', () => ptt.blur());
+document.addEventListener('visibilitychange', () => { if (document.hidden) ptt.blur(); });
+
+const canvas = $('orb');
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || !orb.contains(e.offsetX, e.offsetY)) return;
+  canvas.setPointerCapture(e.pointerId);
+  ptt.pointerDown();
+});
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, () => ptt.pointerUp());
+
+// ---- mudo ----
+$('mic').addEventListener('click', () => {
+  const muted = !state.muted;
+  if (muted) ptt.release();
+  transport.setMicEnabled(!muted);
   $('mic').setAttribute('aria-pressed', String(muted));
   $('cut').toggleAttribute('hidden', !muted);
-  transport?.setMicEnabled(!muted);
-  render();
-};
+  dispatch({ type: 'muted', muted });
+});
+
+// ---- início ----
+$('note').hidden = !config.mock;
+render();
+await meter.resume();
+transport.connect();
+
+export { dispatch, transport, config, log };
+export const getState = () => state;
