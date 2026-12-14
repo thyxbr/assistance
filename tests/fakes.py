@@ -198,7 +198,9 @@ class FakeBrain:
         self.fail = False
         self.reply = dict(DEFAULT_BRAIN_REPLY)
         self.delay = 0.0
+        self.start_delay = 0.0
         self.sent = []
+        self.sent_to = []  # conversation id of each send
         self.images = []
         self.answers = []
         self.started = 0
@@ -215,14 +217,19 @@ class FakeBrain:
         return self.up
 
     async def start_conversation(self):
+        import asyncio
+
         self._maybe_fail()
         self.started += 1
-        return self.started
+        started = self.started
+        await asyncio.sleep(self.start_delay)
+        return started
 
     async def send(self, conversation_id, text, image=None):
         import asyncio
 
         self.sent.append((text, "voice"))
+        self.sent_to.append(conversation_id)
         self.images.append(image)
         self._maybe_fail()
         await asyncio.sleep(self.delay)

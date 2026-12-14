@@ -109,6 +109,8 @@ class AssistantBridge(SessionProcessor):
         self._transcript_task: asyncio.Task | None = None
         self._speak_task: asyncio.Task | None = None
         self._work: set[asyncio.Task] = set()
+        # start_session and the first question may both want a conversation: only one is created
+        self._conversation_lock = asyncio.Lock()
 
     # Session
 
@@ -116,7 +118,7 @@ class AssistantBridge(SessionProcessor):
         """The screen connected: open a conversation in the brain, then hello and idle."""
         problem = None
         try:
-            self.session.conversation_id = await self._brain.start_conversation()
+            await self._conversation_id()
         except BrainError as e:
             problem = str(e)
         except Exception:  # noqa: BLE001
@@ -132,6 +134,13 @@ class AssistantBridge(SessionProcessor):
         await self.send({"type": "state", "state": "idle"})
         if problem:
             await self.notice(problem, "error")
+
+    async def _conversation_id(self) -> int:
+        """The open conversation, created in the brain if there is none yet."""
+        async with self._conversation_lock:
+            if self.session.conversation_id is None:
+                self.session.conversation_id = await self._brain.start_conversation()
+            return self.session.conversation_id
 
     async def end_session(self) -> None:
         """The screen went away: end the conversation so the brain organizes the memory."""
@@ -204,9 +213,8 @@ class AssistantBridge(SessionProcessor):
 
     async def _ask(self, text: str, image: bytes | None) -> None:
         try:
-            if self.session.conversation_id is None:
-                self.session.conversation_id = await self._brain.start_conversation()
-            reply = await self._brain.send(self.session.conversation_id, text, image)
+            conversation_id = await self._conversation_id()
+            reply = await self._brain.send(conversation_id, text, image)
         except BrainError as e:
             await self._fail(str(e))
             return

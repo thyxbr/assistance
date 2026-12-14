@@ -199,6 +199,26 @@ def test_session_start_says_hello_then_idle(brain):
     assert states(down) == ["idle"] and session.conversation_id == 1
 
 
+def test_question_during_a_slow_session_start_uses_the_same_conversation(brain):
+    brain.start_delay = 0.3  # the brain is busy organizing memories at startup
+
+    async def scenario():
+        bridge, session = make_bridge(brain)
+        session.conversation_id = None
+
+        async def later():
+            await asyncio.sleep(0.05)
+            await bridge.start_session()
+
+        frames = [wait(0.15), transcription("que dia é hoje"), wait(0.6)]
+        await asyncio.gather(run_test(bridge, frames_to_send=frames), later())
+        return session
+
+    session = asyncio.run(scenario())
+    assert brain.started == 1
+    assert brain.sent_to == [session.conversation_id] == [1]
+
+
 def test_session_end_closes_the_conversation(brain):
     bridge, session = make_bridge(brain)
     asyncio.run(bridge.end_session())
