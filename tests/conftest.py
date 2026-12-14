@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
-from fakes import FakeEmbedder
+from fakes import FakeClient, FakeEmbedder
 
 from brain.db import connect
 
@@ -16,6 +16,11 @@ def db(tmp_path):
 @pytest.fixture
 def fake():
     return FakeEmbedder()
+
+
+@pytest.fixture
+def fake_client():
+    return FakeClient()
 
 
 @pytest.fixture
