@@ -182,3 +182,59 @@ def groups(*items):
 
 def profile(text):
     return {"profile": text}
+
+
+DEFAULT_BRAIN_REPLY = {
+    "text": "Hoje é segunda.", "project": None, "panel": None, "sources": [], "pending": None,
+    "needs_photo": False, "warning": None,
+}
+
+
+class FakeBrain:
+    """In-memory stand-in for voice.brain_client.BrainClient (no HTTP, no Claude)."""
+
+    def __init__(self):
+        self.up = True
+        self.fail = False
+        self.reply = dict(DEFAULT_BRAIN_REPLY)
+        self.delay = 0.0
+        self.sent = []
+        self.images = []
+        self.answers = []
+        self.started = 0
+        self.ended = []
+        self.closed = False
+
+    def _maybe_fail(self):
+        if self.fail:
+            from voice.brain_client import BrainError
+
+            raise BrainError("Não consegui falar com o cérebro do assistente. Ele está ligado?")
+
+    async def health(self):
+        return self.up
+
+    async def start_conversation(self):
+        self._maybe_fail()
+        self.started += 1
+        return self.started
+
+    async def send(self, conversation_id, text, image=None):
+        import asyncio
+
+        self.sent.append((text, "voice"))
+        self.images.append(image)
+        self._maybe_fail()
+        await asyncio.sleep(self.delay)
+        return dict(self.reply)
+
+    async def answer_pending(self, pending_id, accept):
+        self.answers.append((pending_id, accept))
+        self._maybe_fail()
+        return accept
+
+    async def end_conversation(self, conversation_id):
+        self.ended.append(conversation_id)
+
+    async def close(self):
+        self.closed = True
