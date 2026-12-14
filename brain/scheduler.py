@@ -217,6 +217,11 @@ def tick(db: sqlite3.Connection, llm, embedder, config, now: datetime) -> dict:
             elif not ai_called:
                 ai_called = _run_ai(db, llm, embedder, config, row, now, result)
         except Exception as error:  # one broken routine never blocks the others
+            if isinstance(error, sqlite3.OperationalError) and row["kind"] == "reminder":
+                # e.g. "database is locked": not the reminder's fault, and retrying costs nothing.
+                # (An AI routine still counts the error, so a lasting problem never re-calls Claude.)
+                log.warning("Reminder %s will be retried on the next tick: %s", row["id"], error)
+                continue
             log.exception("Routine %s failed", row["id"])
             try:
                 notice = record_failure(db, config, row, now, f"Erro interno: {type(error).__name__}.")

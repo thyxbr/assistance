@@ -86,6 +86,31 @@ def test_one_broken_routine_does_not_stop_the_others(db, config):
     assert broken["error_count"] == 1 and broken["next_run_at"] == "2026-12-14T12:43:00"
 
 
+def test_a_locked_database_is_retried_on_the_next_tick_not_counted(db, config, monkeypatch):
+    import sqlite3
+
+    import brain.scheduler as scheduler
+
+    make_reminder(db, in_minutes=1, text="Hora de treinar.")
+    before = get_routine(db, 1)
+    real = scheduler.insert_notice
+    calls = []
+
+    def locked_once(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise sqlite3.OperationalError("database is locked")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(scheduler, "insert_notice", locked_once)
+    result = tick(db, ExplodingLLM(), None, config, NOW + timedelta(minutes=1))
+    routine = get_routine(db, 1)
+    assert result["ran"] == [] and all_notices(db) == []
+    assert routine["error_count"] == 0 and routine["next_run_at"] == before["next_run_at"]
+    tick(db, ExplodingLLM(), None, config, NOW + timedelta(minutes=1, seconds=15))
+    assert [n["text"] for n in all_notices(db)] == ["Hora de treinar."]
+
+
 def test_old_pending_notices_expire_on_tick(db, config):
     make_reminder(db, in_minutes=1)
     tick(db, ExplodingLLM(), None, config, NOW + timedelta(minutes=1))
