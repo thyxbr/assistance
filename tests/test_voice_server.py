@@ -219,7 +219,13 @@ def test_without_a_detector_there_is_no_listener(settings, brain):
     assert parts.listener is None and len(parts.processors()) == 4
 
 
-def test_greeting_says_hello_version_2_then_the_wake_state(settings, brain):
+def test_greeting_says_hello_version_2_then_the_wake_state(settings):
+    from test_voice_announcer import NoticeBrain, notice
+
+    brain = NoticeBrain()
+    brain.waiting = [notice(1)]
+    brain.status["quiet_hours"]["now_quiet"] = True
+
     async def scenario():
         parts = build_session(settings, stt=PassThrough(), tts=PassThrough(), brain=brain,
                               vad=ScriptedVAD(), transcribe=FakeTranscriber([]))
@@ -227,6 +233,7 @@ def test_greeting_says_hello_version_2_then_the_wake_state(settings, brain):
         async def later():
             await asyncio.sleep(0.1)
             await greet(parts)
+            await parts.announcer.stop()
 
         (down, _), _ = await asyncio.gather(
             run_test(Pipeline(parts.processors()), frames_to_send=[SleepFrame(sleep=0.4)]), later()
@@ -235,9 +242,11 @@ def test_greeting_says_hello_version_2_then_the_wake_state(settings, brain):
 
     down = asyncio.run(scenario())
     kinds = [m["type"] for m in msgs(down)]
-    assert kinds[:3] == ["hello", "state", "wake"]
+    # the wake message comes from the listener, upstream: it may pass the waiting count on the way
+    assert kinds[:2] == ["hello", "state"] and sorted(kinds[2:4]) == ["waiting", "wake"]
+    assert {"type": "waiting", "count": 1} in msgs(down)
     assert msgs(down)[0]["version"] == 2 and msgs(down)[0]["assistant"] == "Thyx"
-    wake = msgs(down)[2]
+    [wake] = [m for m in msgs(down) if m["type"] == "wake"]
     assert wake == {"type": "wake", "enabled": True, "state": "waiting", "name": "Thyx", "calibrated": False}
 
 

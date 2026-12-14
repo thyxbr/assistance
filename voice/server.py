@@ -33,6 +33,7 @@ from pipecat.transports.smallwebrtc.request_handler import SmallWebRTCRequest, S
 from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 from pipecat.workers.runner import WorkerRunner
 
+from voice.announcer import Announcer
 from voice.bridge import AssistantBridge
 from voice.ptt import PushToTalkGate, Session
 from voice.settings import INSTALL_VOICE_HINT, VoiceSettings, load_voice_settings
@@ -64,6 +65,7 @@ class SessionParts:
     stt: object
     bridge: AssistantBridge
     tts: object
+    announcer: Announcer
 
     def processors(self) -> list:
         middle = [self.gate] + ([self.listener] if self.listener is not None else [])
@@ -91,13 +93,15 @@ def build_session(
             vad=vad,
             data_dir=settings.data_dir,
         )
+    bridge = AssistantBridge(session, brain, assistant_name=settings.assistant_name)
     return SessionParts(
         session=session,
         gate=PushToTalkGate(session),
         listener=listener,
         stt=stt,
-        bridge=AssistantBridge(session, brain, assistant_name=settings.assistant_name),
+        bridge=bridge,
         tts=tts,
+        announcer=Announcer(bridge, brain, session, listener=listener),
     )
 
 
@@ -110,19 +114,23 @@ def ptt_stt(settings: VoiceSettings):
 
 
 async def greet(parts: SessionParts) -> None:
-    """The screen connected: hello (protocol version 2), idle, then the wake state."""
+    """The screen connected: hello (protocol version 2), idle, the wake state, the waiting count
+    (said aloud when there are notices waiting), then the notices start being announced."""
     await parts.bridge.start_session()
     if parts.listener is not None:
         await parts.listener.announce()
+    await parts.announcer.on_connect()
+    parts.announcer.start()
 
 
 class ActiveSession:
     """The one screen connected right now."""
 
-    def __init__(self, connection, worker: PipelineWorker, bridge: AssistantBridge):
+    def __init__(self, connection, worker: PipelineWorker, bridge: AssistantBridge, announcer: Announcer | None = None):
         self.connection = connection
         self.worker = worker
         self.bridge = bridge
+        self.announcer = announcer
         self.task: asyncio.Task | None = None
 
 
@@ -178,6 +186,8 @@ def create_voice_app(
         except Exception:
             logger.exception("Voice session failed")
         finally:
+            if active.announcer is not None:
+                await active.announcer.stop()
             await active.bridge.end_session()
             if sessions.active is active:
                 sessions.active = None
@@ -222,9 +232,10 @@ def create_voice_app(
         @transport.event_handler("on_client_disconnected")
         async def on_disconnected(_transport, _client):
             logger.info("Tela desconectada")
+            await parts.announcer.stop()
             await worker.cancel()
 
-        active = ActiveSession(connection, worker, bridge)
+        active = ActiveSession(connection, worker, bridge, parts.announcer)
         sessions.active = active
         active.task = asyncio.create_task(run_session(active))
 

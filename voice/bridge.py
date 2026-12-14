@@ -109,6 +109,7 @@ class AssistantBridge(SessionProcessor):
         self._transcript_task: asyncio.Task | None = None
         self._speak_task: asyncio.Task | None = None
         self._work: set[asyncio.Task] = set()
+        self._open_pending: dict | None = None  # a confirmation card still on the screen
         # start_session and the first question may both want a conversation: only one is created
         self._conversation_lock = asyncio.Lock()
 
@@ -163,6 +164,39 @@ class AssistantBridge(SessionProcessor):
         await self.set_phase("thinking")
         await self.send({"type": "transcript", "text": text})
         self._spawn(self._ask(text, image))
+
+    async def announce(self, notice: dict) -> bool:
+        """Show and speak one routine notice (Contract 2 "announcement"). Only when idle and not
+        muted; returns False when it could not. The phase goes to thinking at once, so neither the
+        key nor the name opens a question over it, and back to idle when the voice ends."""
+        if self.session.phase != "idle" or self.session.muted:
+            return False
+        text = str(notice.get("text") or "").strip()
+        if not text:
+            return False
+        await self.set_phase("thinking")
+        kind = notice.get("kind") if notice.get("kind") in ("reminder", "watch", "task", "system") else "system"
+        panel = notice.get("panel") if isinstance(notice.get("panel"), dict) else None
+        await self.send({
+            "type": "announcement",
+            "id": int(notice.get("id") or 0),
+            "kind": kind,
+            "title": str(notice.get("title") or ""),
+            "text": text,
+            "panel": panel,
+            "spoken": True,
+            "missed": bool(notice.get("missed")),
+        })
+        if panel and (panel.get("markdown") or panel.get("title")):
+            # the details go to the panel, as in a spoken reply (a v1 message)
+            message = reply_message({"text": text, "project": self.session.project, "panel": panel})
+            message["pending"] = self._open_pending
+            await self.send(message)
+        spoken = text
+        if kind == "reminder" and not text.lower().startswith("lembrete"):
+            spoken = f"Lembrete: {text}"
+        await self._speak(spoken)
+        return True
 
     # Frames
 
@@ -228,6 +262,7 @@ class AssistantBridge(SessionProcessor):
             await self._fail(spoken)
             return
         self.session.project = message["project"]
+        self._open_pending = message["pending"]
         if not spoken and not (message["panel"] or message["sources"] or message["pending"] or message["needs_photo"]):
             await self._fail(EMPTY_REPLY_TEXT)
             return
@@ -238,6 +273,7 @@ class AssistantBridge(SessionProcessor):
             await self.set_phase("idle")
 
     async def _confirm(self, pending_id: str, accept: bool) -> None:
+        self._open_pending = None
         try:
             done = await self._brain.answer_pending(pending_id, accept)
         except BrainError as e:
