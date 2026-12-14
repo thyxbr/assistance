@@ -20,7 +20,7 @@ class Config:
     model: str
     ollama_url: str = "http://127.0.0.1:11434"
     embed_model: str = "embeddinggemma"
-    min_similarity: float = 0.50
+    min_similarity: float = 0.35  # best in evals/run.py --sweep on 2026-12-14 (20/20 recall)
     monthly_limit_usd: float = 90.0
     assistant_name: str = "Assistente"
     port: int = 8765

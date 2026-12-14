@@ -95,7 +95,7 @@ def _prompt(turns: dict[str, str], similar: dict[int, Hit]) -> str:
 
 
 def organize(
-    db: sqlite3.Connection, llm, embedder, conversation_id: int, *, min_similarity: float = 0.50
+    db: sqlite3.Connection, llm, embedder, conversation_id: int, *, min_similarity: float = 0.35
 ) -> int:
     """Extract facts from one conversation. Returns how many new facts were saved.
     If Claude can't be reached, organized_at stays empty so it is tried again later."""
@@ -172,7 +172,7 @@ def organize(
     return len(accepted)
 
 
-def organize_pending(db: sqlite3.Connection, llm, embedder, *, min_similarity: float = 0.50) -> int:
+def organize_pending(db: sqlite3.Connection, llm, embedder, *, min_similarity: float = 0.35) -> int:
     """Organize every conversation that ended, or that stopped 30 minutes ago, and was not organized."""
     cutoff = (datetime.now(timezone.utc) - timedelta(minutes=IDLE_MINUTES)).strftime("%Y-%m-%dT%H:%M:%SZ")
     rows = db.execute(
