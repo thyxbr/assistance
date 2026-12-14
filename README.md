@@ -1,11 +1,15 @@
 # Assistente pessoal
 
-Um assistente pessoal para qualquer assunto: conversa com você pelo terminal, lembra das conversas, pesquisa na internet e olha pela webcam. Projetos são opcionais e servem para separar assuntos longos. Esta é a etapa 1: o "cérebro", ainda sem voz.
+Um assistente pessoal para qualquer assunto: conversa com você por voz numa janela com uma esfera animada, ou pelo terminal. Ele lembra das conversas, pesquisa na internet e olha pela webcam. Projetos são opcionais e servem para separar assuntos longos. Estamos na etapa 2: o cérebro (etapa 1) ganhou voz e tela.
 
-Ele tem duas partes:
+Ele tem quatro partes, todas rodando no seu PC:
 
-- **O cérebro** (`assistente-cerebro`) guarda a memória e fala com o Claude. Fica rodando num terminal.
-- **O terminal** (`assistente`) é onde você conversa. Ele manda suas mensagens para o cérebro.
+- **O cérebro** (`assistente-cerebro`) guarda a memória e fala com o Claude.
+- **O servidor de voz** (`assistente-voz`) recebe o som do microfone, transforma em texto com o Whisper, manda o texto para o cérebro e fala a resposta com a voz do Piper.
+- **A tela** (Electron) mostra a esfera, a legenda e o painel lateral.
+- **O terminal** (`assistente`) continua funcionando como antes, para conversar escrevendo.
+
+O comando `assistente-tela` liga tudo de uma vez. O som da sua voz nunca sai do PC: para a internet vai só o texto, como na etapa 1.
 
 Seus dados ficam em `%LOCALAPPDATA%\Assistente`, fora do OneDrive.
 
@@ -78,7 +82,187 @@ keyring set assistente anthropic
 
 Cole a chave quando ele pedir. Ela não aparece na tela, e isso é normal. **Nunca** coloque a chave num arquivo do projeto: esta pasta vai para o OneDrive e para o GitHub.
 
-## Como usar
+### 7. Voz e tela (etapa 2)
+
+Neste PC isso já foi feito em 14/12/2026. Os passos ficam aqui para reinstalar ou montar em outro computador. Rode de dentro da pasta do projeto, nesta ordem:
+
+```powershell
+# 1. Registra os comandos novos (assistente-tela, assistente-voz, assistente-backup).
+#    Antes, feche o assistente-cerebro e o assistente, senão o Windows não deixa trocar os arquivos.
+& "$env:LOCALAPPDATA\Assistente\venv\Scripts\python.exe" -m pip install -e ".[dev]"
+
+# 2. Modelo do Whisper (1,6 GB): baixa e confere a "impressão digital" do arquivo
+powershell -ExecutionPolicy Bypass -File scripts\get-whisper-model.ps1
+
+# 3. Whisper com a placa de vídeo (Vulkan): instala o kit do Vulkan e compila (pede permissão de administrador uma vez)
+powershell -ExecutionPolicy Bypass -File scripts\build-whisper.ps1
+
+# 4. Voz em português (63 MB)
+& "$env:LOCALAPPDATA\Assistente\venv\Scripts\python.exe" -m voice.tts
+
+# 5. A janela (Electron, 371 MB)
+powershell -ExecutionPolicy Bypass -File scripts\install-screen.ps1
+```
+
+Todos podem ser rodados de novo: o que já está pronto não é baixado outra vez.
+
+O que fica instalado e onde:
+
+| O quê | Onde | Tamanho |
+| --- | --- | --- |
+| `whisper-server.exe` e `whisper-cli.exe` (whisper.cpp v1.9.6 com Vulkan) | `%LOCALAPPDATA%\Assistente\bin\whisper\` | 89 MB |
+| Modelo `ggml-large-v3-turbo.bin` | `%LOCALAPPDATA%\Assistente\models\whisper\` | 1,6 GB |
+| Voz `pt_BR-faber-medium` | `%LOCALAPPDATA%\Assistente\models\piper\` | 63 MB |
+| Electron 45.7.0 | `%LOCALAPPDATA%\Assistente\electron\` | 371 MB |
+| Kit do Vulkan e código do whisper.cpp (só para compilar) | `D:\VulkanSDK` e `D:\AssistenteBuild` | pode apagar |
+| Registros (logs) | `%LOCALAPPDATA%\Assistente\logs\` | pequenos |
+
+Para liberar espaço no D: (o assistente não usa esses arquivos para rodar): `Remove-Item -Recurse -Force D:\AssistenteBuild` e `D:\VulkanSDK\1.4.363.0\maintenancetool.exe purge`. Para compilar de novo depois, basta rodar o `build-whisper.ps1`.
+
+O whisper foi compilado para este processador. Em outro PC (por exemplo, o servidor da etapa futura), compile de novo lá.
+
+## Conversar por voz
+
+Abra um terminal e rode:
+
+```powershell
+assistente-tela
+```
+
+Ele liga o cérebro (se ainda não estiver ligado), o Whisper, o servidor de voz e abre a janela. Leva uns 25 segundos. Quando a esfera aparecer com a legenda **"Segure a barra de espaço para falar."**, está pronto.
+
+> Enquanto você não rodar o passo 1 da instalação acima, o comando `assistente-tela` ainda não existe. Use, de dentro da pasta do projeto: `& "$env:LOCALAPPDATA\Assistente\venv\Scripts\python.exe" -m voice.launcher`
+
+Se um `assistente-cerebro` antigo (da etapa 1) já estiver aberto, o `assistente-tela` avisa e para: feche o cérebro antigo com Ctrl+C e rode de novo.
+
+### Como falar
+
+1. Com a janela em foco, **segure a barra de espaço** (ou clique e segure na esfera).
+2. A esfera fica verde e a legenda diz "Estou ouvindo.". Fale normalmente.
+3. **Solte** para mandar. A esfera fica amarela ("pensando") e a legenda mostra o que ele entendeu.
+4. Ele responde falando, em 1 a 3 frases curtas. A esfera fica laranja e pulsa com a voz dele.
+5. O que é longo demais para falar (listas, passos, tabelas, fontes da internet) aparece **escrito no painel lateral**.
+
+Detalhes:
+
+- Um toque rápido (menos de um quarto de segundo) não vale como pergunta.
+- Ele espera um pouquinho depois que você solta, para não cortar o fim da frase.
+- Apertar o espaço enquanto ele fala faz ele parar e ouvir você.
+- Apertar enquanto ele pensa só mostra "Um instante, ainda estou pensando.".
+- **Esc** fecha o painel. Sem painel aberto e com ele falando, Esc faz ele parar.
+- Dizer **"pode fechar"** ou **"fecha o painel"** fecha o painel sem gastar uma pergunta.
+- **F11** liga e desliga a tela cheia.
+- **Mudo** desliga o microfone: a tecla de espaço não faz nada enquanto ele estiver ligado.
+- Pedidos que mudam alguma coisa (criar, juntar ou apagar projeto, esquecer memórias) aparecem no painel com **Confirmar** e **Cancelar**. Só o clique confirma; a voz não confirma.
+- Quando ele quiser ver algo, aparece "Posso tirar uma foto?". No **Sim**, a tela tira uma foto da webcam e manda para ele.
+- Para fechar tudo, feche a janela. O que o `assistente-tela` ligou é desligado, e a conversa é encerrada no cérebro para a memória ser organizada. Um cérebro que já estava ligado antes continua ligado.
+
+### Botões laterais
+
+| Botão | O que faz hoje |
+| --- | --- |
+| Projetos | Lista os projetos (só leitura) |
+| Memórias | Mostra o que ele lembra, com busca (só leitura; para esquecer, peça por voz) |
+| Câmera | Mostra a webcam ao vivo e tem o botão "Tirar foto e perguntar" |
+| Mudo | Liga e desliga o microfone |
+| Conversas | Avisa que a lista de conversas antigas chega em breve |
+| Tarefas | Avisa que chega na etapa 7 |
+| Rotinas | Avisa que chega na etapa 4 |
+| Navegador | Avisa que chega na etapa 5 |
+
+### Exemplos para testar
+
+- "que dia é hoje?"
+- "qual é a capital do Paraná?"
+- "me passa os passos para fazer café coado" (abre o painel com a lista)
+- "compara três fontes de 5 V" (abre o painel com detalhes e as fontes da pesquisa)
+- "pode fechar"
+
+### Se algo der errado com a voz ou a tela
+
+| O que aparece | O que fazer |
+| --- | --- |
+| `assistente-tela` diz "Antes de abrir, falta instalar" | Rode o comando que ele mostra ao lado de cada item |
+| "O cérebro que já está ligado é de uma versão antiga" | Feche o `assistente-cerebro` aberto (Ctrl+C) e rode `assistente-tela` de novo |
+| O Windows pergunta sobre o Firewall para o `python.exe` | Na primeira vez pode acontecer. Permita **só em redes privadas**: tudo fica no próprio PC (127.0.0.1) |
+| A legenda fica em "Conectando ao assistente..." | O servidor de voz não está no ar. Veja `%LOCALAPPDATA%\Assistente\logs\voice.log` |
+| "Não consegui abrir o microfone" | Confira se o headset está conectado e escolhido como microfone padrão do Windows |
+| "Não entendi. Pode repetir?" | Ele não ouviu fala. Segure a tecla um pouco antes de começar e solte só depois de terminar |
+| "Não consegui falar com o cérebro do assistente" | O cérebro caiu. Veja `logs\brain.log`, feche a janela e abra de novo |
+| "O limite de gasto do mês foi atingido." | Aparece escrito, sem voz. Espere o mês virar ou aumente `ASSISTENTE_MONTHLY_LIMIT_USD` |
+| "O whisper-server não ligou" | Veja `logs\whisper.log`. Se o arquivo não existir, rode `scripts\build-whisper.ps1` |
+| "A janela não abriu (ela já está aberta?)" | Só pode haver uma janela. Procure a que já está aberta |
+| A voz lê uma sigla ou nome em inglês de um jeito estranho | É limitação da voz do Piper (por exemplo, "SG90" vira "ésse gê noventa") |
+
+Registros de cada parte: `%LOCALAPPDATA%\Assistente\logs\` (`brain.log`, `whisper.log`, `voice.log`, `screen.log` e `electron.log`).
+
+### Conferências sem falar no microfone
+
+```powershell
+$py = "$env:LOCALAPPDATA\Assistente\venv\Scripts\python.exe"
+& $py -m voice.bench_stt            # mede o Whisper na placa de vídeo
+& $py -m voice.tts "Olá, tudo bem?" # grava uma frase em %LOCALAPPDATA%\Assistente\tmp
+& $py -m voice.selfcheck            # conversa completa com um cérebro de teste (não gasta nada)
+assistente-tela --mock              # só a janela, com uma conversa simulada
+```
+
+Para conferir com o Claude de verdade (gasta uma pergunta, uns US$ 0,02): abra `assistente-tela --sem-janela` num terminal e, em outro, rode `& $py -m voice.selfcheck --real-brain`.
+
+### Números medidos neste PC (14/12/2026)
+
+| Medida | Resultado | Meta |
+| --- | --- | --- |
+| Whisper na RX 9070 XT, frase de 5,8 s | 0,23 s | até 1,5 s |
+| Whisper na RX 9070 XT, frase de 9,8 s | 0,25 a 0,27 s | |
+| Whisper só no processador, frase de 9,8 s | 20 s (não serve para conversa) | |
+| Piper: primeiro som de uma frase de 12 palavras | 0,25 s | até 0,7 s |
+| De soltar a tecla ao primeiro som, com o Claude de verdade ("Qual é a capital do Paraná?") | 4,1 s | até 6 s |
+| O mesmo, com a janela de verdade ("Quais são os três maiores planetas...") | 4,0 s | até 6 s |
+| De soltar a tecla ao primeiro som, com o cérebro de teste | 0,95 s | |
+| Ligar tudo com `assistente-tela` | cerca de 25 s | |
+
+Quase todo o tempo até a resposta é o Claude pensando. Perguntas que pedem pesquisa na internet demoram mais.
+
+### Limites desta etapa
+
+- Não há nome de chamada ("Ei, assistente"): é preciso segurar a tecla. Isso chega na etapa 3.
+- Não há detector automático de fala: o trecho falado é marcado pela tecla.
+- Não dá para interromper falando por cima; use a tecla ou o Esc.
+- Conversas, Tarefas, Rotinas e Navegador são botões que só avisam a etapa em que chegam.
+- Se o Whisper não puder usar a placa de vídeo, ele fica cerca de 80 vezes mais lento.
+
+## Manutenção da memória
+
+O cérebro cuida da memória sozinho enquanto está ligado. Ele confere a cada hora o que está na hora de fazer.
+
+- **Limpeza semanal:** junta lembranças repetidas (as iguais sem chamar o Claude; as parecidas com uma chamada pequena, em que o Claude só escolhe qual fica). As juntadas continuam no histórico. Ele também reescreve o resumo "Sobre o usuário", que vai no começo de toda conversa. Só roda depois de 5 minutos sem mensagens.
+- **Juntar projetos:** peça "junta o projeto X com o Y". Ele mostra o que muda e só faz depois do seu Confirmar.
+- **Cópia de segurança diária**, criptografada, em `%OneDrive%\Assistente\backups\assistente-AAAA-MM-DD.db.enc`. Ficam as dos últimos 30 dias. As **fotos não entram** na cópia, só o banco.
+
+### A chave da cópia
+
+Na primeira cópia, o cérebro cria uma chave e guarda no Gerenciador de Credenciais do Windows (serviço `assistente`, usuário `backup-key`). **Sem essa chave, ninguém abre as cópias, nem você.** Se o PC quebrar, a chave vai junto. Por isso, guarde uma cópia dela fora do PC (num gerenciador de senhas ou num papel guardado):
+
+```powershell
+assistente-backup --export-key
+```
+
+Ele pergunta se você quer mesmo ver a chave e mostra na tela. Não salve a chave num arquivo dentro do OneDrive.
+
+### Outros comandos da cópia
+
+```powershell
+assistente-backup --now                      # faz a cópia de hoje agora
+assistente-backup --list                     # lista as cópias
+assistente-backup --restore ARQUIVO          # abre uma cópia em %LOCALAPPDATA%\Assistente\restore
+assistente-backup --restore ARQUIVO --to C:\pasta
+```
+
+A restauração nunca apaga o banco atual: ela grava o banco restaurado numa pasta nova e explica como trocar, com o cérebro fechado.
+
+Na primeira vez que o cérebro novo for ligado, ele atualiza o banco (versão 3), cria a chave, grava a primeira cópia no OneDrive e faz a primeira limpeza (com uma ou duas chamadas pequenas ao Claude).
+
+## Conversar pelo terminal
 
 Abra dois terminais.
 
@@ -141,6 +325,15 @@ Todas são opcionais e funcionam como variáveis de ambiente:
 | `ASSISTENTE_MIN_SIMILARITY` | `0.35` | Nota mínima para uma lembrança entrar na conversa |
 | `ASSISTENTE_PORT` | `8765` | Porta do cérebro |
 | `ASSISTENTE_URL`, `ASSISTENTE_TOKEN` | local | Para o terminal falar com um cérebro em outro computador |
+| `ASSISTENTE_VOICE_PORT` | `8766` | Porta do servidor de voz |
+| `ASSISTENTE_WHISPER_PORT` | `8767` | Porta do whisper-server |
+| `ASSISTENTE_WHISPER_EXE`, `ASSISTENTE_WHISPER_MODEL` | em `bin\whisper` e `models\whisper` | Outro executável ou modelo do Whisper |
+| `ASSISTENTE_PIPER_VOICE` | `pt_BR-faber-medium` | Voz do Piper |
+| `ASSISTENTE_ELECTRON_EXE` | em `electron\` | Outro Electron |
+| `ASSISTENTE_VOICE_URL` | `http://127.0.0.1:8766` | Endereço do servidor de voz, para a janela |
+| `ASSISTENTE_BACKUP_DIR` | `%OneDrive%\Assistente\backups` | Pasta das cópias; `off` desliga a cópia |
+| `ASSISTENTE_BACKUP_KEEP_DAYS` | `30` | Quantos dias de cópias guardar |
+| `ASSISTENTE_BACKUP_KEY` | no Gerenciador de Credenciais | A chave da cópia em base64 (para servidor e testes) |
 
 ## Prova da memória
 
@@ -200,8 +393,11 @@ Tire 5 fotos de montagens na protoboard, com a energia desligada, e anote se ele
 
 ## Para quem programa
 
-- `brain/` é o cérebro (FastAPI, SQLite com FTS5 e sqlite-vec, Ollama, Claude) e roda em Windows e Linux.
-- `cli/` é o terminal e a webcam.
-- `evals/` é a prova da memória.
-- Testes: `python -m pytest`. Eles não usam internet, Ollama nem webcam.
+- `brain/` é o cérebro (FastAPI, SQLite com FTS5 e sqlite-vec, Ollama, Claude) e roda em Windows e Linux. Ele não importa `voice/` nem `cli/`.
+- `voice/` é o servidor de voz (Pipecat 1.18): `ptt.py` (tecla de falar), `stt.py` (Whisper), `bridge.py` (cérebro e mensagens da tela), `tts.py` e `speech_text.py` (Piper), `server.py` (WebRTC e rotas), `launcher.py` (`assistente-tela`), `selfcheck.py` e `bench_stt.py` (conferências).
+- `screen/` é a janela (Electron sem pacotes do npm além do próprio Electron). Não rode `npm install` nessa pasta: o Electron fica em `%LOCALAPPDATA%\Assistente\electron`.
+- `cli/` é o terminal e a webcam. `evals/` é a prova da memória.
+- Testes: `python -m pytest -p no:cacheprovider` e `node --test screen/test`. Eles não usam internet, Ollama, webcam, microfone, placa de vídeo nem o Claude.
+- O protocolo entre a tela e o servidor de voz (rotas, mensagens do canal de dados e estados) está no plano `docs/superpowers/plans/2026-12-14-voz-e-tela-etapa-2.md`. A manutenção da memória está em `docs/superpowers/plans/2026-12-14-memoria-manutencao.md`.
+- `screen/dev/echo_server.py` e `screen/dev/webrtc-check.mjs` conferem a janela com um servidor de eco, sem Whisper nem cérebro.
 - O plano da etapa 1 está em `docs/superpowers/plans/2026-12-08-cerebro-etapa-1.md`. Os projetos aprovados estão em `docs/projeto/`.
