@@ -339,8 +339,13 @@ def _report(result: dict, question: str, *, wake: bool = False) -> bool:
     if wake:
         from voice.wake import match_wake, variants_for
 
-        woke = any(m.get("type") == "state" and m.get("state") == "listening" for m in result["messages"])
-        print(f"Acordou pelo nome (estado listening): {'sim' if woke else 'não'}")
+        # A short "Thyx, pergunta" is over before the name is checked: the question goes straight to
+        # thinking. A longer one shows "listening" while it is still being said (Contract 1, rule 4).
+        heard = any(m.get("type") == "wake" and m.get("state") == "hearing" for m in result["messages"])
+        listening = any(m.get("type") == "state" and m.get("state") == "listening" for m in result["messages"])
+        woke = heard and bool(transcript)
+        print(f"Acordou pelo nome, sem a tecla: {'sim' if woke else 'não'}"
+              f" (ouvindo o nome: {'sim' if heard else 'não'}; estado listening: {'sim' if listening else 'não'})")
         name_left = bool(transcript) and match_wake(transcript, variants_for("Thyx")).matched
         if name_left:
             print("A transcrição ainda começa com o nome.")
