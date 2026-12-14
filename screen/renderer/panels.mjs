@@ -3,11 +3,16 @@
 // Todo texto vindo do servidor, do modelo, da web ou da memória entra por textContent.
 import { parse } from './markdown.mjs';
 import { openCamera, captureFrame, takePhoto, stopStream } from './camera.mjs';
+import { routineRow, noticeRow, statusLine, limitNotice } from './routines.mjs';
+import { calibrationView, wakePanelInfo } from './wake.mjs';
+
+const ROUTINES_REFRESH_MS = 30000;
+const ACTION_LABELS = { pause: 'Pausar', resume: 'Retomar', cancel: 'Cancelar' };
+const ROUTINES_HELP = 'Nenhuma rotina ainda. Diga, por exemplo: “me lembra de treinar às 19:30”.';
 
 const LATER = {
   con: ['Conversas', 'A lista de conversas antigas chega em breve. Por enquanto, o que importa de cada conversa fica guardado na memória.'],
   eqp: ['Tarefas', 'As tarefas feitas pela equipe interna do assistente chegam na etapa 7.'],
-  rot: ['Rotinas', 'Rotinas e lembretes chegam na etapa 4.'],
   nav: ['Navegador do assistente', 'O navegador próprio do assistente chega na etapa 5.'],
 };
 const BRAIN_DOWN = 'Não consegui falar com o cérebro. Ele está ligado?';
@@ -59,7 +64,7 @@ export function renderMarkdown(markdown, openLink) {
  * createPanels({ app, dispatch, getState, transport, brainGet, openExternal, log })
  * Retorna { isOpen(), close(), onState(prev, next) }.
  */
-export function createPanels({ app, dispatch, getState, transport, brainGet, openExternal, log = () => {} }) {
+export function createPanels({ app, dispatch, getState, transport, brainGet, brainPost, openExternal, log = () => {} }) {
   const $ = (id) => document.getElementById(id);
   const pane = $('pane');
   const title = $('pt');
@@ -69,12 +74,17 @@ export function createPanels({ app, dispatch, getState, transport, brainGet, ope
   let photo = null; // {url, status} da última foto pedida pelo assistente
   let projectSeen = null;
   let searchSeq = 0;
+  let routinesSeq = 0;
+  let routinesTimer = null;
+  let routinesLoaded = false; // false on open: show "Carregando..."; true on reloads: no flicker
 
   const notify = (text, level = 'error') => dispatch({ type: 'notice', level, text });
   const openLink = (url) => { openExternal(url).catch(() => notify('Não consegui abrir o link.')); };
 
   function setView(next) {
     if (view === 'cam' && next !== 'cam') { stopStream(camStream); camStream = null; }
+    if (view === 'rot' && next !== 'rot') { clearInterval(routinesTimer); routinesTimer = null; routinesLoaded = false; }
+    if (view === 'wak' && next !== 'wak') endCalibration();
     view = next;
     app.classList.toggle('open', Boolean(view));
     pane.setAttribute('aria-hidden', String(!view));
@@ -203,6 +213,129 @@ export function createPanels({ app, dispatch, getState, transport, brainGet, ope
     load();
   }
 
+  // ---- rotinas e "Esperando você" ----
+  async function routinesView() {
+    if (!routinesLoaded) show('Rotinas', el('p', { class: 'muted', text: 'Carregando...' }));
+    if (!routinesTimer) routinesTimer = setInterval(() => { if (view === 'rot') routinesView(); }, ROUTINES_REFRESH_MS);
+    const seq = ++routinesSeq;
+    let notices, routines, status = null;
+    try {
+      [notices, routines] = await Promise.all([brainGet('/notices', { status: 'waiting' }), brainGet('/routines')]);
+      status = await brainGet('/routines/status').catch(() => null);
+    } catch {
+      if (view === 'rot' && seq === routinesSeq) show('Rotinas', el('p', { text: BRAIN_DOWN }));
+      return;
+    }
+    if (view !== 'rot' || seq !== routinesSeq) return;
+    const now = new Date();
+    const act = async (button, path) => {
+      button.disabled = true;
+      try {
+        const r = await brainPost(path);
+        if (!r || !r.ok) notify(r && r.status === 404 ? 'Isso não existe mais.' : 'Não consegui fazer isso agora.');
+      } catch {
+        notify(BRAIN_DOWN);
+      }
+      if (view === 'rot') routinesView();
+    };
+    const btn = (label, path, main = false) => {
+      const b = el('button', { class: main ? 'main' : '', text: label, attrs: { type: 'button' } });
+      b.addEventListener('click', () => act(b, path));
+      return b;
+    };
+
+    const parts = [];
+    const waiting = (Array.isArray(notices) ? notices : []).map((n) => noticeRow(n, now)).filter((n) => n.id !== null && n.text);
+    if (waiting.length) {
+      parts.push(el('h3', { text: 'Esperando você' }));
+      for (const n of waiting) {
+        parts.push(el('div', { class: 'row rrow' },
+          el('p', {},
+            document.createTextNode(n.text),
+            el('small', { text: [n.kindLabel, n.title, n.when].filter(Boolean).join(' · ') }),
+            n.flag ? el('small', { class: 'flag', text: n.flag }) : null),
+          btn('Visto', `/notices/${n.id}/dismiss`)));
+      }
+      parts.push(el('div', { class: 'acts' }, btn('Marcar tudo como visto', '/notices/dismiss-all')));
+    }
+
+    parts.push(el('h3', { text: 'Rotinas e lembretes' }));
+    const rows = (Array.isArray(routines) ? routines : []).map((r) => routineRow(r, now)).filter((r) => r.id !== null && r.title);
+    if (!rows.length) parts.push(el('p', { class: 'muted', text: ROUTINES_HELP }));
+    for (const r of rows) {
+      parts.push(el('div', { class: 'row rrow' },
+        el('p', {},
+          el('strong', { text: r.title }),
+          el('small', { text: r.detail }),
+          r.next ? el('small', { text: `Próxima: ${r.next}` }) : null,
+          r.note ? el('small', { class: r.status === 'paused' ? 'flag' : '', text: r.note }) : null),
+        ...r.actions.map((a) => btn(ACTION_LABELS[a], `/routines/${r.id}/${a}`))));
+    }
+
+    const line = statusLine(status);
+    const limit = limitNotice(status);
+    if (line || limit) {
+      parts.push(el('div', { class: 'statusline' },
+        line ? el('p', { class: 'muted', text: line }) : null,
+        limit ? el('p', { class: 'flag', text: limit }) : null));
+    }
+    const keep = body.scrollTop;
+    show('Rotinas', ...parts);
+    body.scrollTop = keep;
+    routinesLoaded = true;
+  }
+
+  // ---- nome de chamada e calibração ----
+  /** Closing the panel (or leaving it) stops a calibration in progress and forgets a finished one. */
+  function endCalibration() {
+    const c = getState().calibration;
+    if (!c) return;
+    if (calibrationView(c).canCancel) transport.send({ type: 'calibrate', action: 'cancel' });
+    dispatch({ type: 'calibration-closed' });
+  }
+
+  function wakeView() {
+    const s = getState();
+    const info = wakePanelInfo(s.wake, { muted: s.muted, connected: s.connected, version: s.serverVersion });
+    const parts = [];
+    if (s.calibration) {
+      const v = calibrationView(s.calibration);
+      const acts = [];
+      if (v.canCancel) {
+        acts.push(el('button', { text: 'Cancelar', attrs: { type: 'button' }, on: { click: () => {
+          transport.send({ type: 'calibrate', action: 'cancel' });
+          dispatch({ type: 'calibration-closed' });
+        } } }));
+      }
+      if (v.done) acts.push(el('button', { class: 'main', text: 'Fechar', attrs: { type: 'button' }, on: { click: () => dispatch({ type: 'calibration-closed' }) } }));
+      parts.push(el('div', { class: 'card', attrs: { 'aria-live': 'polite' } },
+        el('h3', { class: 'calt', text: v.title }),
+        ...v.lines.map((line) => el('p', { text: line })),
+        el('progress', { attrs: { max: 1, value: v.progress, 'aria-label': 'Andamento da calibração' } }),
+        el('div', { class: 'acts' }, ...acts)));
+      show('Nome de chamada', ...parts);
+      return;
+    }
+    parts.push(el('p', { text: `Para me chamar, diga “${info.name}” e o pedido: “${info.name}, que horas são?”. Ou diga só o nome e, quando a esfera ficar verde, faça a pergunta.` }));
+    parts.push(el('p', { class: 'muted', text: 'A barra de espaço continua funcionando. O microfone só escuta aqui no computador; nada do que não começa com o meu nome é enviado ou guardado.' }));
+    parts.push(el('p', { text: info.status }));
+    for (const note of info.notes) parts.push(el('p', { class: 'flag', text: note }));
+    const toggle = el('button', { text: info.toggleLabel, attrs: { type: 'button' }, on: { click: () => transport.send({ type: 'wake', enabled: !getState().wake.enabled }) } });
+    toggle.disabled = !info.canToggle;
+    const calibrate = el('button', { class: 'main', text: 'Calibrar', attrs: { type: 'button', id: 'calibrate' }, on: { click: () => {
+      transport.send({ type: 'calibrate', action: 'start' });
+      dispatch({ type: 'calibration', status: 'listening', step: 1, total: 5 });
+    } } });
+    calibrate.disabled = !info.canCalibrate;
+    parts.push(el('div', { class: 'acts' }, toggle, calibrate));
+    parts.push(el('p', { class: 'muted', text: info.calibratedLine }));
+    if (info.learned.length) {
+      parts.push(el('h3', { text: 'Grafias que já aceito' }));
+      parts.push(el('p', { text: info.learned.join(', ') }));
+    }
+    show('Nome de chamada', ...parts);
+  }
+
   // ---- câmera ----
   async function cameraView() {
     const video = el('video', { class: 'vid', attrs: { autoplay: '', muted: '', playsinline: '', 'aria-label': 'Imagem da câmera' } });
@@ -241,6 +374,8 @@ export function createPanels({ app, dispatch, getState, transport, brainGet, ope
     else if (view === 'pro') projectsView();
     else if (view === 'mem') memoriesView();
     else if (view === 'cam') cameraView();
+    else if (view === 'rot') routinesView();
+    else if (view === 'wak') wakeView();
     else if (LATER[view]) show(LATER[view][0], el('p', { text: LATER[view][1] }));
   }
 
@@ -272,6 +407,11 @@ export function createPanels({ app, dispatch, getState, transport, brainGet, ope
       } else if (view === 'reply' && !next.panelOpen) {
         photo = null;
         setView(null);
+      } else if (view === 'wak' && (next.calibration !== prev.calibration || next.wake !== prev.wake || next.muted !== prev.muted
+        || next.connected !== prev.connected || next.serverVersion !== prev.serverVersion)) {
+        wakeView();
+      } else if (view === 'rot' && (next.waitingCount !== prev.waitingCount || next.announcement !== prev.announcement)) {
+        routinesView();
       } else if (view === 'reply' && (next.pending !== prev.pending || next.needsPhoto !== prev.needsPhoto)) {
         render();
       }

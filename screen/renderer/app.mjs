@@ -1,33 +1,50 @@
 // Tela do assistente: junta a esfera, o áudio, o transporte, a tecla de falar e a legenda.
-import { createOrb, PHASE_COLORS } from './orb.mjs';
+import { createOrb, PHASE_COLORS, STATE_WORDS } from './orb.mjs';
 import { createAudioMeter } from './audio.mjs';
-import { createMockTransport, mockBrainGet } from './mock-transport.mjs';
+import { createMockTransport, mockBrainGet, mockBrainPost } from './mock-transport.mjs';
 import { createTransport } from './transport.mjs';
 import { initialState, reduce } from './protocol.mjs';
 import { createPtt } from './ptt.mjs';
 import { createPanels } from './panels.mjs';
+import { kindLabel } from './routines.mjs';
 
 const $ = (id) => document.getElementById(id);
 const api = window.assistente;
 const log = (text) => { try { api.log(text); } catch { /* sem log */ } };
 
-const STATE_WORDS = {
-  offline: 'conectando',
-  idle: 'em repouso',
-  listening: 'ouvindo',
-  thinking: 'pensando',
-  speaking: 'falando',
-  muted: 'com microfone desligado',
-};
-
 const config = await api.config();
 let state = initialState();
 let assistantName = config.assistantName;
+
+// The announcement card above the caption: gone after 20 s or on click.
+const ANNOUNCEMENT_MS = 20000;
+let shownAnnouncement = null;
+let announcementTimer = null;
+
+function renderAnnouncement() {
+  const a = state.announcement;
+  if (a === shownAnnouncement) return;
+  shownAnnouncement = a;
+  clearTimeout(announcementTimer);
+  const card = $('ann');
+  card.hidden = !a;
+  if (!a) return;
+  $('ann-kind').textContent = a.missed ? `${kindLabel(a.kind)} perdido` : kindLabel(a.kind);
+  $('ann-title').textContent = a.title;
+  $('ann-title').hidden = !a.title;
+  $('ann-text').textContent = a.text;
+  announcementTimer = setTimeout(() => dispatch({ type: 'announcement-closed' }), ANNOUNCEMENT_MS);
+}
 
 function render() {
   $('name').textContent = state.assistant || assistantName;
   $('st').textContent = STATE_WORDS[state.phase] || '';
   $('pj').textContent = state.project ? `Projeto ${state.project}` : 'Conversa geral';
+  renderAnnouncement();
+  const badge = $('rotbadge');
+  badge.hidden = state.waitingCount <= 0;
+  badge.textContent = state.waitingCount > 99 ? '99+' : String(state.waitingCount);
+  $('rotbtn').setAttribute('aria-label', state.waitingCount > 0 ? `Rotinas, ${state.waitingCount} esperando você` : 'Rotinas');
   $('cap').textContent = state.caption;
   $('cap').classList.toggle('error', state.captionLevel === 'error');
   // The reply's warning (e.g. Ollama down) shows under the caption, panel or not
@@ -58,7 +75,7 @@ const orb = createOrb($('orb'), {
 
 // ---- transporte ----
 const transport = config.mock
-  ? createMockTransport({ assistantName })
+  ? createMockTransport({ assistantName, demo: !config.selftestOpen, announceAfterMs: config.selftestOpen === 'ann' ? 1500 : 30000 })
   : createTransport({ api, log });
 
 function attachStreams() {
@@ -73,7 +90,11 @@ function attachStreams() {
 
 transport.onMessage((msg) => dispatch(msg));
 transport.onStatus((s, detail) => {
-  if (s === 'connected') { attachStreams(); dispatch({ type: 'connected' }); }
+  if (s === 'connected') {
+    attachStreams();
+    dispatch({ type: 'connected' });
+    if (state.muted) transport.send({ type: 'mute', muted: true }); // a new session starts unmuted on the server
+  }
   else if (s === 'track') attachStreams();
   else if (s === 'disconnected') { ptt.release(); dispatch({ type: 'disconnected' }); }
   else if (s === 'error' && detail) dispatch({ type: 'notice', level: 'error', text: detail });
@@ -93,6 +114,7 @@ panels = createPanels({
   getState: () => state,
   transport,
   brainGet: config.mock ? mockBrainGet : (path, params) => api.brainGet(path, params),
+  brainPost: config.mock ? mockBrainPost : (path) => api.brainPost(path),
   openExternal: (url) => api.openExternal(url),
   log,
 });
@@ -117,11 +139,14 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, () => ptt.pointerUp());
 
+$('ann').addEventListener('click', () => dispatch({ type: 'announcement-closed' }));
+
 // ---- mudo ----
 $('mic').addEventListener('click', () => {
   const muted = !state.muted;
   if (muted) ptt.release();
   transport.setMicEnabled(!muted);
+  transport.send({ type: 'mute', muted });
   $('mic').setAttribute('aria-pressed', String(muted));
   $('cut').toggleAttribute('hidden', !muted);
   dispatch({ type: 'muted', muted });

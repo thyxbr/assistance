@@ -51,7 +51,7 @@ export function createAudioMeter() {
     /** {amp, bands}: microfone em 'listening', voz dele em 'speaking', silêncio no resto. */
     currentLevels(phase) {
       let now = { amp: 0, bands: [0, 0, 0] };
-      if (phase === 'listening') now = read(mic);
+      if (phase === 'listening' || phase === 'hearing') now = read(mic); // local analysis only, never sent anywhere
       else if (phase === 'speaking') now = read(remote);
       last = { amp: now.amp, bands: last.bands.map((b, i) => smooth(b, now.bands[i], 0.35)) };
       return last;

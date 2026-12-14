@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadSettings, isAllowedBrainPath, isSafeLink, brainUrlFor, isProcessAlive } from '../settings.js';
+import { loadSettings, isAllowedBrainPath, isAllowedBrainPost, brainPostUrlFor,isSafeLink, brainUrlFor, isProcessAlive } from '../settings.js';
 
 test('settings come from the environment with local defaults', () => {
   const s = loadSettings({ LOCALAPPDATA: 'C:/x' }, () => 'tok\n');
   assert.equal(s.voiceUrl, 'http://127.0.0.1:8766');
   assert.equal(s.brainUrl, 'http://127.0.0.1:8765');
   assert.equal(s.token, 'tok');
-  assert.equal(s.assistantName, 'Assistente');
+  assert.equal(s.assistantName, 'Thyx');
   assert.equal(s.mock, false);
   assert.equal(s.selftest, null);
 });
@@ -83,3 +83,20 @@ test('isProcessAlive asks with signal 0 and treats EPERM as alive', () => {
   assert.equal(isProcessAlive(7, fail('EPERM')), true);
   assert.equal(isProcessAlive(process.pid), true);
 });
+
+test('only the listed POST paths are allowed', () => {
+  for (const p of ['/routines/3/pause', '/routines/12/resume', '/routines/7/cancel', '/notices/5/dismiss', '/notices/dismiss-all']) assert.ok(isAllowedBrainPost(p), p);
+  for (const p of ['/routines', '/routines/3', '/routines/3/delete', '/routines/x/pause', '/routines/3/pause/', '/routines/3/pause?x=1',
+    '/notices/5/delivered', '/pending/abc', '/conversations', '/routines/../pending/1', '/maintenance/run', '/routines/3/pause\n', 3, null]) assert.ok(!isAllowedBrainPost(p), String(p));
+});
+
+test('the new GET paths are allowed', () => {
+  for (const p of ['/routines', '/routines/status', '/notices']) assert.ok(isAllowedBrainPath(p), p);
+});
+
+test('brainPostUrlFor refuses paths outside the list', () => {
+  assert.equal(brainPostUrlFor('http://127.0.0.1:8765/', '/routines/3/pause'), 'http://127.0.0.1:8765/routines/3/pause');
+  assert.throws(() => brainPostUrlFor('http://127.0.0.1:8765', '/pending/1'));
+});
+
+test('the default name is Thyx', () => assert.equal(loadSettings({}, () => '').assistantName, 'Thyx'));
