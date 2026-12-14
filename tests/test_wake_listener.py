@@ -202,3 +202,115 @@ def test_wake_state_shows_hearing_while_checking():
     stt = FakeTranscriber(["Que horas são?"])
     down = run_listener(speech(1.0) + silence(1.0), stt)
     assert wake_states(down) == ["hearing", "waiting"]
+
+
+# -- calibration ---------------------------------------------------------------------------
+
+from voice.wake_config import load_wake_settings, save_calibration  # noqa: E402
+
+START = message({"type": "calibrate", "action": "start"})
+
+
+def calibration(frames):
+    return [m for m in msgs(frames) if m["type"] == "calibration"]
+
+
+def test_calibration_learns_how_whisper_writes_the_name(tmp_path):
+    stt = FakeTranscriber(["Thyx.", "Tíquiz."] * 5)
+    down = run_listener([START] + (speech(0.4) + silence(1.2)) * 5, stt, data_dir=tmp_path)
+    steps = calibration(down)
+    assert [m["status"] for m in steps].count("heard") == 5 and steps[-1]["status"] == "done"
+    assert steps[-1]["recognized_before"] == 0 and steps[-1]["recognized_after"] == 5 and steps[-1]["variants"] == ["tiquiz"]
+    assert steps[-1]["text"] == "Antes eu reconhecia 0 de 5. Agora reconheço 5 de 5."
+    assert "tiquiz" in load_wake_settings(tmp_path, "Thyx", env={}).variants
+    assert transcriptions(down) == [] and states(down) == []    # nothing went to the brain
+    assert stt.prompts == [PROMPT, None] * 5
+
+
+def test_calibration_steps_report_what_was_heard(tmp_path):
+    stt = FakeTranscriber(["Thyx.", "Cheeks."] + ["Thyx.", "Tíquiz."] * 4)
+    down = run_listener([START] + (speech(0.4) + silence(1.2)) * 5, stt, data_dir=tmp_path)
+    steps = calibration(down)
+    assert steps[0] == {"type": "calibration", "status": "listening", "step": 1, "total": 5, "heard": None, "ok": None,
+                        "recognized_before": None, "recognized_after": None, "variants": None, "text": None}
+    heard = [m for m in steps if m["status"] == "heard"]
+    assert [m["step"] for m in heard] == [1, 2, 3, 4, 5]
+    assert heard[0]["heard"] == "Thyx." and heard[0]["ok"] is True and heard[1]["ok"] is False
+    assert [m["step"] for m in steps if m["status"] == "listening"] == [1, 2, 3, 4, 5]
+    assert steps[-1]["recognized_before"] == 1 and steps[-1]["recognized_after"] == 5
+
+
+def test_calibration_warns_when_the_name_is_still_hard(tmp_path):
+    stt = FakeTranscriber(["Que?", "Tia."] * 5)
+    down = run_listener([START] + (speech(0.4) + silence(1.2)) * 5, stt, data_dir=tmp_path)
+    done = calibration(down)[-1]
+    assert done["status"] == "done" and done["recognized_after"] == 0 and done["variants"] == []
+    assert done["text"].endswith("Tente falar um pouco mais devagar, ou use a barra de espaço.")
+
+
+def test_calibration_uses_the_new_spellings_right_away(tmp_path):
+    stt = FakeTranscriber(["Thyx.", "Tíquiz."] * 5 + ["Thyx, que horas são?", "Tíquiz, que horas são?"])
+    frames = [START] + (speech(0.4) + silence(1.2)) * 5 + silence(1.0) + speech(1.0) + silence(1.0)
+    down = run_listener(frames, stt, data_dir=tmp_path)
+    assert transcriptions(down) == ["que horas são?"]
+
+
+def test_long_sample_repeats_the_step(tmp_path):
+    stt = FakeTranscriber(["Thyx.", "Cheeks."] * 5)
+    down = run_listener([START] + speech(4.0) + silence(1.2) + (speech(0.4) + silence(1.2)) * 5, stt, data_dir=tmp_path)
+    steps = calibration(down)
+    assert [m["step"] for m in steps if m["status"] == "listening"] == [1, 1, 2, 3, 4, 5]
+    assert steps[-1]["status"] == "done" and stt.calls == 10
+
+
+def test_calibration_is_refused_when_muted(tmp_path):
+    stt = FakeTranscriber([])
+    down = run_listener([message({"type": "mute", "muted": True}), START] + speech(0.4) + silence(1.2), stt, data_dir=tmp_path)
+    [refusal] = calibration(down)
+    assert refusal["status"] == "error" and "Mudo" in refusal["text"] and stt.calls == 0
+
+
+def test_calibration_is_refused_while_busy(tmp_path):
+    stt = FakeTranscriber([])
+    down = run_listener([START] + speech(0.4) + silence(1.2), stt, data_dir=tmp_path, phase="thinking")
+    [refusal] = calibration(down)
+    assert refusal["status"] == "error" and refusal["text"] and stt.calls == 0
+
+
+def test_calibration_times_out_without_speech(tmp_path):
+    stt = FakeTranscriber([])
+    down = run_listener([START] + silence(15.2), stt, data_dir=tmp_path)
+    last = calibration(down)[-1]
+    assert last["status"] == "error" and last["text"] == "Não ouvi nada. Tente de novo." and stt.calls == 0
+    assert wake_states(down)[-1] == "waiting"
+
+
+def test_cancel_keeps_the_old_spellings(tmp_path):
+    save_calibration(tmp_path, ["tiquiz"], [], "2026-12-14T15:00:00")
+    stt = FakeTranscriber(["Thyx.", "Kikiz."] * 5)
+    frames = [START] + (speech(0.4) + silence(1.2)) * 2 + [message({"type": "calibrate", "action": "cancel"})]
+    frames += (speech(0.4) + silence(1.2)) * 3
+    listener = make_listener(stt, data_dir=tmp_path, **_loaded(tmp_path))
+    down = run_listener(frames, stt, listener=listener)
+    assert calibration(down)[-1]["status"] == "cancelled"
+    assert load_wake_settings(tmp_path, "Thyx", env={}).learned == ("tiquiz",)
+    assert "tiquiz" in listener.settings.variants and "kikiz" not in listener.settings.variants
+
+
+def test_the_key_cancels_the_calibration(tmp_path):
+    stt = FakeTranscriber(["Thyx.", "Cheeks."])
+    frames = [START] + speech(0.4) + silence(1.2) + [VADUserStartedSpeakingFrame()] + speech(0.4)
+    down = run_listener(frames, stt, data_dir=tmp_path)
+    assert calibration(down)[-1]["status"] == "cancelled" and stt.calls == 2
+
+
+def test_wake_state_is_off_while_calibrating(tmp_path):
+    stt = FakeTranscriber([])
+    listener = make_listener(stt, data_dir=tmp_path)
+    down = run_listener([START, wait(0.05)], stt, listener=listener)
+    assert listener.state == "calibrating" and wake_states(down)[-1] == "off"
+
+
+def _loaded(data_dir):
+    s = load_wake_settings(data_dir, "Thyx", env={})
+    return {"variants": s.variants, "learned": s.learned, "calibrated_at": s.calibrated_at}

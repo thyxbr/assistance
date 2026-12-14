@@ -21,6 +21,7 @@ import io
 import os
 import wave
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -43,13 +44,34 @@ from pipecat.utils.time import time_now_iso8601
 from voice.ptt import Session, SessionProcessor
 from voice.stt import clean_transcript
 from voice.wake import decide, match_wake, strip_name
-from voice.wake_config import OFF_VALUES, WakeSettings, save_enabled
+from voice.wake_config import OFF_VALUES, WakeSettings, learn_variants, save_calibration, save_enabled
 
 Transcribe = Callable[[bytes, "str | None"], Awaitable[str]]
 
 RATE = 16000
 SAMPLE_BYTES = 2
 WHISPER_DOWN_NOTICE = "O Whisper não respondeu. O nome fica desligado por um minuto; use a barra de espaço."
+
+CALIBRATION_SAMPLE_MAX_SECS = 3.0
+CALIBRATION_STEP_TIMEOUT_SECS = 15.0
+CALIBRATION_GOOD = 4
+CAL_MUTED = "Desligue o Mudo para calibrar o nome."
+CAL_BUSY = "Espere eu terminar de responder e tente de novo."
+CAL_WHISPER_DOWN = "O Whisper não está respondendo agora. Tente calibrar daqui a um minuto."
+CAL_NOTHING_HEARD = "Não ouvi nada. Tente de novo."
+CAL_WHISPER_FAILED = "O Whisper não respondeu. Tente de novo daqui a pouco."
+CAL_HARD = " Tente falar um pouco mais devagar, ou use a barra de espaço."
+
+
+@dataclass
+class _Calibration:
+    step: int = 1
+    samples: list = field(default_factory=list)  # (prompted, unprompted)
+    quiet: int = 0  # samples since the step started, without speech
+    segment: "_Segment | None" = None
+    too_long: bool = False  # the sample passed 3 s: wait for it to end and repeat the step
+    pending: list = field(default_factory=list)  # recorded samples waiting for Whisper
+    busy: bool = False  # a worker is transcribing the pending samples
 
 # Internal modes. The public `state` folds them into off/waiting/hearing/awake/calibrating.
 WAITING = "waiting"      # no speech: only the pre-roll buffer and the detector run
@@ -124,6 +146,7 @@ class WakeListener(SessionProcessor):
         self._retry_task: asyncio.Task | None = None
         self._last_wake: dict | None = None
         self._warned_rate = False
+        self._cal: _Calibration | None = None
 
     # -- public -----------------------------------------------------------------------
 
@@ -137,6 +160,8 @@ class WakeListener(SessionProcessor):
 
     @property
     def state(self) -> str:
+        if self._cal is not None:
+            return "calibrating"
         if self._is_off():
             return "off"
         if self._mode in (AWAKE, QUESTION, ANSWERING):
@@ -187,10 +212,15 @@ class WakeListener(SessionProcessor):
             await self._set_muted(message["muted"])
         elif kind == "wake" and isinstance(message.get("enabled"), bool):
             await self._set_enabled(message["enabled"])
+        elif kind == "calibrate" and message.get("action") == "start":
+            await self._calibration_start()
+        elif kind == "calibrate" and message.get("action") == "cancel":
+            await self._calibration_end("cancelled")
 
     async def _set_muted(self, muted: bool) -> None:
         self._muted = muted
         if muted:
+            await self._calibration_end("cancelled")
             await self._drop_everything(release_phase=True)
         await self._publish()
 
@@ -210,6 +240,7 @@ class WakeListener(SessionProcessor):
         """Push-to-talk wins: whatever the listener was doing is dropped."""
         self._key_open = down
         if down:
+            await self._calibration_end("cancelled")
             self._owns_phase = False  # the gate owns "listening" now
             await self._drop_everything(release_phase=False)
             await self._publish()
@@ -236,6 +267,9 @@ class WakeListener(SessionProcessor):
             return
         pcm = frame.audio
         count = len(pcm) // SAMPLE_BYTES
+        if self._cal is not None:
+            await self._calibration_audio(pcm, count)
+            return
         if not self._may_listen():
             if not self._suspended:
                 self._suspended = True
@@ -441,6 +475,154 @@ class WakeListener(SessionProcessor):
         self._retry_task = None
         self._whisper_down = False
         self._failures = 0
+        await self._publish()
+
+    # -- calibration ----------------------------------------------------------------------
+    # The user says only the name, calibration_samples times. Each sample is transcribed with
+    # and without the prompt; spellings Whisper repeats are learned. Nothing reaches the brain.
+
+    async def _calibration_send(self, status: str, step: int, **fields) -> None:
+        message = {
+            "type": "calibration",
+            "status": status,
+            "step": step,
+            "total": self._settings.calibration_samples,
+            "heard": None,
+            "ok": None,
+            "recognized_before": None,
+            "recognized_after": None,
+            "variants": None,
+            "text": None,
+        }
+        message.update(fields)
+        await self.send(message)
+
+    async def _calibration_start(self) -> None:
+        if self._cal is not None:
+            return
+        refusal = None
+        if self._muted:
+            refusal = CAL_MUTED
+        elif self.session.phase != "idle" or self._key_open or self._mode in (AWAKE, QUESTION, ANSWERING):
+            refusal = CAL_BUSY
+        elif self._whisper_down:
+            refusal = CAL_WHISPER_DOWN
+        if refusal:
+            await self._calibration_send("error", 0, text=refusal)
+            return
+        await self._drop_everything(release_phase=True)
+        self._cal = _Calibration()
+        await self._calibration_send("listening", 1)
+        await self._publish()
+
+    async def _calibration_end(self, status: str, text: str | None = None) -> None:
+        cal, self._cal = self._cal, None
+        if cal is None:
+            return
+        await self._calibration_send(status, cal.step, text=text)
+        await self._drop_everything(release_phase=False)
+        await self._publish()
+
+    async def _calibration_audio(self, pcm: bytes, count: int) -> None:
+        cal = self._cal
+        if self.session.phase != "idle":
+            return
+        self._add_to_ring(pcm)
+        state = await self._vad.analyze_audio(pcm)
+        if self._cal is not cal:
+            return
+        speaking = state in (VADState.SPEAKING, VADState.STOPPING)
+        started = speaking and not self._vad_speaking
+        ended = self._vad_speaking and not speaking
+        self._vad_speaking = speaking
+
+        if cal.too_long:  # wait for the long speech to end, then ask for the same sample again
+            if not speaking:
+                cal.too_long = False
+                cal.quiet = 0
+                await self._calibration_send("listening", cal.step)
+            return
+        if cal.segment is None:
+            if started:
+                cal.segment = self._open_segment()
+                return
+            if not cal.busy and not cal.pending:
+                cal.quiet += count
+                if cal.quiet >= _samples(CALIBRATION_STEP_TIMEOUT_SECS):
+                    await self._calibration_end("error", CAL_NOTHING_HEARD)
+            return
+        segment = cal.segment
+        segment.add(pcm)
+        if ended:
+            cal.segment = None
+            cal.quiet = 0
+            self._ring.clear()
+            cal.pending.append(bytes(segment.audio))
+            if not cal.busy:
+                cal.busy = True
+                self._spawn(self._calibration_worker(cal), "wake_calibration")
+        elif segment.speech > _samples(CALIBRATION_SAMPLE_MAX_SECS):
+            cal.segment = None
+            cal.too_long = True
+
+    async def _calibration_whisper(self, wav: bytes, prompt: str | None) -> str | None:
+        try:
+            return clean_transcript(await self._transcribe(wav, prompt))
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"Wake calibration: transcription failed: {type(e).__name__}")
+            return None
+
+    async def _calibration_worker(self, cal: _Calibration) -> None:
+        """Transcribes the recorded samples in order, while the audio keeps being recorded."""
+        while self._cal is cal and cal.pending:
+            await self._calibration_sample(cal, cal.pending.pop(0))
+        cal.busy = False
+
+    async def _calibration_sample(self, cal: _Calibration, audio: bytes) -> None:
+        s = self._settings
+        wav = pcm_to_wav(audio)
+        prompted = await self._calibration_whisper(wav, s.prompt)
+        unprompted = await self._calibration_whisper(wav, None) if prompted is not None else None
+        if self._cal is not cal:
+            return
+        if prompted is None or unprompted is None:
+            await self._calibration_end("error", CAL_WHISPER_FAILED)
+            return
+        cal.samples.append((prompted, unprompted))
+        ok = decide(prompted, unprompted, s.variants).matched
+        await self._calibration_send("heard", cal.step, heard=prompted, ok=ok)
+        if len(cal.samples) >= s.calibration_samples:
+            await self._calibration_finish(cal)
+            return
+        cal.step += 1
+        cal.quiet = 0
+        await self._calibration_send("listening", cal.step)
+    async def _calibration_finish(self, cal: _Calibration) -> None:
+        s = self._settings
+        total = s.calibration_samples
+        new = learn_variants(cal.samples, known=s.variants)
+        learned = list(dict.fromkeys([*s.learned, *new]))
+        variants = s.variants | frozenset(new)
+        before = sum(decide(p, u, s.variants).matched for p, u in cal.samples)
+        after = sum(decide(p, u, variants).matched for p, u in cal.samples)
+        when = datetime.now().isoformat(timespec="seconds")
+        samples = [{"prompted": p, "unprompted": u} for p, u in cal.samples]
+        if self._data_dir is not None:
+            try:
+                save_calibration(self._data_dir, learned, samples, when)
+            except OSError as e:
+                logger.warning(f"Could not save wake.json: {e!r}")
+        self._settings = replace(s, learned=tuple(learned), variants=variants, calibrated_at=when)
+        text = f"Antes eu reconhecia {before} de {total}. Agora reconheço {after} de {total}."
+        if after < CALIBRATION_GOOD:
+            text += CAL_HARD
+        self._cal = None
+        await self._calibration_send(
+            "done", total, recognized_before=before, recognized_after=after, variants=learned, text=text
+        )
+        await self._drop_everything(release_phase=False)
         await self._publish()
 
     # -- state --------------------------------------------------------------------------
