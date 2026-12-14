@@ -9,7 +9,9 @@ import sqlite3
 import sys
 import threading
 import time
+from collections.abc import Callable
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -20,9 +22,12 @@ from brain.chat import ChatEngine
 from brain.config import Config, get_api_key, load_config
 from brain.embeddings import WARM_UP_TEXT, Embedder, backfill
 from brain.maintenance import run_due, status
+from brain import notices, routines
 from brain.memory import end_conversation, start_conversation
 from brain.organizer import organize, organize_pending
 from brain.projects import find_project, list_projects
+from brain.routine_runner import routine_cost_today
+from brain.scheduler import RoutineScheduler
 from brain.search import search
 from brain.tools import apply_pending
 
@@ -48,6 +53,10 @@ class MaintenanceRun(BaseModel):
     cleanup: bool = False
 
 
+class Delivered(BaseModel):
+    how: Literal["voice", "screen"]
+
+
 def load_or_create_token(data_dir: Path) -> str:
     """The token every client must send. Created on the first run."""
     path = Path(data_dir) / TOKEN_FILE
@@ -60,10 +69,20 @@ def load_or_create_token(data_dir: Path) -> str:
 
 
 def create_app(
-    config: Config, db: sqlite3.Connection, llm, embedder, token: str, *, run_maintenance: bool = False
+    config: Config,
+    db: sqlite3.Connection,
+    llm,
+    embedder,
+    token: str,
+    *,
+    run_maintenance: bool = False,
+    scheduler: RoutineScheduler | None = None,
+    clock: Callable[[], datetime] = datetime.now,
 ) -> FastAPI:
-    """run_maintenance starts the hourly backup/cleanup thread. Only main() turns it on."""
-    engine = ChatEngine(db, llm, embedder, config)
+    """run_maintenance starts the hourly backup/cleanup thread. Only main() turns it on.
+    scheduler (the routine thread, with its own connection) starts and stops with the app.
+    clock: local time of the user's computer, for the chat and the routine routes."""
+    engine = ChatEngine(db, llm, embedder, config, clock=clock)
     lock = threading.Lock()  # one user of the database at a time
     activity = {"at": None}  # time.monotonic() of the last message
     stop = threading.Event()
@@ -106,8 +125,14 @@ def create_app(
         thread = threading.Thread(target=background_work, daemon=True)
         thread.start()
         app.state.maintenance_thread = thread if run_maintenance else None
-        yield
-        stop.set()
+        if scheduler is not None:
+            scheduler.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            if scheduler is not None:
+                scheduler.stop()
 
     app = FastAPI(title="Assistente", lifespan=lifespan)
     app.state.engine = engine
@@ -128,7 +153,8 @@ def create_app(
     @app.get("/health")
     def health():
         # "voice": this brain knows mode=voice (etapa 2); the launcher checks it
-        return {"ok": True, "embeddings": embedder.query("teste") is not None, "voice": True}
+        # "routines": this brain has the routine and notice routes (etapa 4)
+        return {"ok": True, "embeddings": embedder.query("teste") is not None, "voice": True, "routines": True}
 
     @app.post("/conversations", dependencies=auth)
     def new_conversation(body: NewConversation | None = Body(default=None)):
@@ -231,6 +257,77 @@ def create_app(
                 db, llm, embedder, config, idle=True, force_backup=body.backup, force_cleanup=body.cleanup
             )
 
+    # Routines and notices. Same lock and connection as every route; the scheduler never
+    # takes this lock. These routes are not "activity" for the cleanup.
+
+    @app.get("/routines", dependencies=auth)
+    def list_routines(all: str = ""):
+        with lock:
+            return routines.list_routines(db, include_finished=all.lower() in ("1", "true"), now=clock())
+
+    @app.get("/routines/status", dependencies=auth)
+    def routines_status():
+        now = clock()
+        with lock:
+            window = routines.quiet_window(db, config)
+            spent = routine_cost_today(db, now)
+            return {
+                "quiet_hours": {
+                    "enabled": window is not None,
+                    "start": window[0].strftime("%H:%M") if window else None,
+                    "end": window[1].strftime("%H:%M") if window else None,
+                    "now_quiet": routines.is_quiet(db, config, now),
+                },
+                "spent_today_usd": round(spent, 4),
+                "daily_limit_usd": config.routines_daily_limit_usd,
+                "limit_reached": spent >= config.routines_daily_limit_usd,
+                "active": routines.active_count(db),
+                "waiting": notices.waiting_count(db),
+            }
+
+    @app.post("/routines/{routine_id}/{action}", dependencies=auth)
+    def change_routine(routine_id: int, action: Literal["pause", "resume", "cancel"]):
+        with lock:
+            try:
+                routine = routines.set_status(db, routine_id, action, now=clock())
+            except LookupError as error:
+                raise HTTPException(status_code=404, detail=str(error)) from error
+            except ValueError as error:
+                raise HTTPException(status_code=409, detail=str(error)) from error
+            return {"ok": True, "routine": routine}
+
+    @app.get("/notices", dependencies=auth)
+    def list_notices(status: Literal["waiting", "due"] = "waiting"):
+        with lock:
+            if status == "due":
+                return notices.due_notices(db, clock())
+            return notices.waiting_notices(db)
+
+    @app.post("/notices/dismiss-all", dependencies=auth)
+    def dismiss_all_notices():
+        with lock:
+            return {"dismissed": notices.dismiss_all(db)}
+
+    def mark_notice(notice_id: int, status: str, how: str | None = None) -> dict:
+        with lock:
+            try:
+                notices.mark(db, notice_id, status, how)
+            except LookupError as error:
+                raise HTTPException(status_code=404, detail="Aviso não encontrado.") from error
+        return {"ok": True}
+
+    @app.post("/notices/{notice_id}/delivered", dependencies=auth)
+    def notice_delivered(notice_id: int, body: Delivered):
+        return mark_notice(notice_id, "delivered", body.how)
+
+    @app.post("/notices/{notice_id}/wait", dependencies=auth)
+    def notice_wait(notice_id: int):
+        return mark_notice(notice_id, "waiting")
+
+    @app.post("/notices/{notice_id}/dismiss", dependencies=auth)
+    def notice_dismiss(notice_id: int):
+        return mark_notice(notice_id, "dismissed")
+
     return app
 
 
@@ -249,10 +346,18 @@ def main() -> None:
         print("Não achei a chave da API. Guarde com: keyring set assistente anthropic")
         sys.exit(1)
     db = connect(config.data_dir)
-    llm = LLM(anthropic.Anthropic(api_key=key), db, config.model, config.monthly_limit_usd)
+    client = anthropic.Anthropic(api_key=key)
+    llm = LLM(client, db, config.model, config.monthly_limit_usd)
     embedder = Embedder(config.ollama_url, config.embed_model)
     token = load_or_create_token(config.data_dir)
-    app = create_app(config, db, llm, embedder, token, run_maintenance=True)
+    # The routine thread opens its own connection and its own LLM on it.
+    scheduler = RoutineScheduler(
+        open_db=lambda: connect(config.data_dir),
+        make_llm=lambda conn: LLM(client, conn, config.model, config.monthly_limit_usd),
+        embedder=embedder,
+        config=config,
+    )
+    app = create_app(config, db, llm, embedder, token, run_maintenance=True, scheduler=scheduler)
     print(f"Cérebro rodando em http://127.0.0.1:{config.port}. Para parar, aperte Ctrl+C.", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=config.port, log_level="warning")
 
