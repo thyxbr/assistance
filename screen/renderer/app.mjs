@@ -73,7 +73,11 @@ function attachStreams() {
 
 transport.onMessage((msg) => dispatch(msg));
 transport.onStatus((s, detail) => {
-  if (s === 'connected') { attachStreams(); dispatch({ type: 'connected' }); }
+  if (s === 'connected') {
+    attachStreams();
+    dispatch({ type: 'connected' });
+    if (state.muted) transport.send({ type: 'mute', muted: true }); // a new session starts unmuted on the server
+  }
   else if (s === 'track') attachStreams();
   else if (s === 'disconnected') { ptt.release(); dispatch({ type: 'disconnected' }); }
   else if (s === 'error' && detail) dispatch({ type: 'notice', level: 'error', text: detail });
@@ -122,6 +126,7 @@ $('mic').addEventListener('click', () => {
   const muted = !state.muted;
   if (muted) ptt.release();
   transport.setMicEnabled(!muted);
+  transport.send({ type: 'mute', muted });
   $('mic').setAttribute('aria-pressed', String(muted));
   $('cut').toggleAttribute('hidden', !muted);
   dispatch({ type: 'muted', muted });
